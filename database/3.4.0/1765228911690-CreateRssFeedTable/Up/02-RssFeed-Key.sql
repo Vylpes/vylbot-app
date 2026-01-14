@@ -1,0 +1,1 @@
+ALTER TABLE rss_feed ADD PRIMARY KEY (Id);
