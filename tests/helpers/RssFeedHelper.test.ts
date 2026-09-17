@@ -1,0 +1,144 @@
+import Parser from "rss-parser";
+import RssFeedHelper, { RssFeed, RssFeedItem } from "../../src/helpers/RssFeedHelper";
+
+jest.mock("rss-parser");
+
+const MockParser = Parser as jest.MockedClass<typeof Parser>;
+
+describe("FetchFeed", () => {
+    let parseURLMock: jest.Mock;
+
+    beforeEach(() => {
+        parseURLMock = jest.fn();
+        MockParser.mockImplementation(() => ({
+            parseURL: parseURLMock,
+        } as unknown as Parser));
+    });
+
+    afterEach(() => {
+        jest.clearAllMocks();
+    });
+
+    describe("GIVEN a valid feed URL", () => {
+        const feedUrl = "https://example.com/feed.xml";
+        const mockFeed: RssFeed = {
+            title: "Example Feed",
+            items: [
+                { title: "Item 1", guid: "guid-1", link: "https://example.com/1" },
+            ],
+        };
+
+        let result: RssFeed;
+
+        beforeEach(async () => {
+            parseURLMock.mockResolvedValue(mockFeed);
+            result = await RssFeedHelper.FetchFeed(feedUrl);
+        });
+
+        test("EXPECT parseURL to be called with the URL", () => {
+            expect(parseURLMock).toHaveBeenCalledTimes(1);
+            expect(parseURLMock).toHaveBeenCalledWith(feedUrl);
+        });
+
+        test("EXPECT the parsed feed to be returned", () => {
+            expect(result).toEqual(mockFeed);
+        });
+    });
+
+    describe("GIVEN an invalid URL", () => {
+        test.each([
+            [""],
+            ["not-a-url"],
+            ["ftp://example.com/feed.xml"],
+            ["javascript:alert(1)"],
+        ])("EXPECT FetchFeed('%s') to throw", async (url) => {
+            await expect(RssFeedHelper.FetchFeed(url)).rejects.toThrow("Invalid RSS feed URL");
+            expect(parseURLMock).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("GIVEN the feed cannot be fetched or parsed", () => {
+        test("EXPECT a descriptive error to be thrown", async () => {
+            parseURLMock.mockRejectedValue(new Error("Status code 404"));
+
+            await expect(RssFeedHelper.FetchFeed("https://example.com/missing.xml"))
+                .rejects.toThrow("Failed to fetch or parse RSS feed: Status code 404");
+        });
+    });
+});
+
+describe("GetNewItems", () => {
+    const feed: RssFeed = {
+        title: "Example Feed",
+        items: [
+            { title: "Newest", guid: "guid-3", link: "https://example.com/3" },
+            { title: "Middle", guid: "guid-2", link: "https://example.com/2" },
+            { title: "Oldest", guid: "guid-1", link: "https://example.com/1" },
+        ],
+    };
+
+    describe("GIVEN a lastGuid matching an item in the feed", () => {
+        test("EXPECT only newer items to be returned oldest-first", () => {
+            const result = RssFeedHelper.GetNewItems(feed, "guid-1");
+
+            expect(result.map(item => item.guid)).toEqual([ "guid-2", "guid-3" ]);
+        });
+
+        test("EXPECT an empty array when lastGuid is the newest item", () => {
+            const result = RssFeedHelper.GetNewItems(feed, "guid-3");
+
+            expect(result).toEqual([]);
+        });
+    });
+
+    describe("GIVEN no lastGuid", () => {
+        test.each([
+            [ undefined ],
+            [ null ],
+            [ "" ],
+        ])("EXPECT GetNewItems with lastGuid %p to return an empty array", (lastGuid) => {
+            const result = RssFeedHelper.GetNewItems(feed, lastGuid);
+
+            expect(result).toEqual([]);
+        });
+    });
+
+    describe("GIVEN a lastGuid that is not in the feed", () => {
+        test("EXPECT all items to be treated as new", () => {
+            const result = RssFeedHelper.GetNewItems(feed, "unknown-guid");
+
+            expect(result.map(item => item.guid)).toEqual([ "guid-1", "guid-2", "guid-3" ]);
+        });
+    });
+
+    describe("GIVEN items without guid that use link as identity", () => {
+        test("EXPECT link to be used when matching lastGuid", () => {
+            const feedWithLinks: RssFeed = {
+                title: "Link Feed",
+                items: [
+                    { title: "New", link: "https://example.com/new" },
+                    { title: "Old", link: "https://example.com/old" },
+                ],
+            };
+
+            const result = RssFeedHelper.GetNewItems(feedWithLinks, "https://example.com/old");
+
+            expect(result).toHaveLength(1);
+            expect(result[0].link).toBe("https://example.com/new");
+        });
+    });
+});
+
+describe("GetItemGuid", () => {
+    test("EXPECT guid to be preferred over link", () => {
+        const item: RssFeedItem = { guid: "guid-1", link: "https://example.com/1" };
+
+        expect(RssFeedHelper.GetItemGuid(item)).toBe("guid-1");
+    });
+
+    test("EXPECT link to be used when guid is missing", () => {
+        const item: RssFeedItem = { link: "https://example.com/1" };
+
+        expect(RssFeedHelper.GetItemGuid(item)).toBe("https://example.com/1");
+    });
+});

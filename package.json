@@ -37,6 +37,7 @@
     "minimatch": "^10.2.6",
     "mysql": "^2.18.1",
     "random-bunny": "^2.4.1",
+    "rss-parser": "^3.13.0",
     "typeorm": "^0.3.20"
   },
   "resolutions": {
