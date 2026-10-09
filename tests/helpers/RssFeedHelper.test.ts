@@ -35,6 +35,10 @@ describe("FetchFeed", () => {
             result = await RssFeedHelper.FetchFeed(feedUrl);
         });
 
+        test("EXPECT parser to be created with a 10 second timeout", () => {
+            expect(MockParser).toHaveBeenCalledWith({ timeout: 10_000 });
+        });
+
         test("EXPECT parseURL to be called with the URL", () => {
             expect(parseURLMock).toHaveBeenCalledTimes(1);
             expect(parseURLMock).toHaveBeenCalledWith(feedUrl);
@@ -63,6 +67,16 @@ describe("FetchFeed", () => {
 
             await expect(RssFeedHelper.FetchFeed("https://example.com/missing.xml"))
                 .rejects.toThrow("Failed to fetch or parse RSS feed: Status code 404");
+        });
+    });
+
+    describe("GIVEN the remote does not respond within the timeout", () => {
+        test("EXPECT a descriptive timeout error to be thrown", async () => {
+            parseURLMock.mockRejectedValue(new Error("Request timed out after 10000ms"));
+
+            await expect(RssFeedHelper.FetchFeed("https://example.com/slow.xml"))
+                .rejects.toThrow("Failed to fetch or parse RSS feed: Request timed out after 10000ms");
+            expect(MockParser).toHaveBeenCalledWith({ timeout: 10_000 });
         });
     });
 });
