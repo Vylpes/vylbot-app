@@ -118,10 +118,46 @@ describe("GetNewItems", () => {
     });
 
     describe("GIVEN a lastGuid that is not in the feed", () => {
-        test("EXPECT all items to be treated as new", () => {
+        test("EXPECT newest items up to the default cap of 10, oldest-first", () => {
+            const largeFeed: RssFeed = {
+                title: "Large Feed",
+                items: Array.from({ length: 15 }, (_, index) => {
+                    const n = 15 - index;
+                    return {
+                        title: `Item ${n}`,
+                        guid: `guid-${n}`,
+                        link: `https://example.com/${n}`,
+                    };
+                }),
+            };
+
+            const result = RssFeedHelper.GetNewItems(largeFeed, "unknown-guid");
+
+            expect(result).toHaveLength(10);
+            expect(result.map(item => item.guid)).toEqual([
+                "guid-6",
+                "guid-7",
+                "guid-8",
+                "guid-9",
+                "guid-10",
+                "guid-11",
+                "guid-12",
+                "guid-13",
+                "guid-14",
+                "guid-15",
+            ]);
+        });
+
+        test("EXPECT all items when the feed is smaller than the cap", () => {
             const result = RssFeedHelper.GetNewItems(feed, "unknown-guid");
 
             expect(result.map(item => item.guid)).toEqual([ "guid-1", "guid-2", "guid-3" ]);
+        });
+
+        test("EXPECT a custom rotatedLastGuidCap to be honoured", () => {
+            const result = RssFeedHelper.GetNewItems(feed, "unknown-guid", 2);
+
+            expect(result.map(item => item.guid)).toEqual([ "guid-2", "guid-3" ]);
         });
     });
 
