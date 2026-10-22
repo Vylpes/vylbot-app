@@ -44,4 +44,12 @@ export default class RssFeed extends BaseEntity {
 
         return single;
     }
+
+    public static async FetchByUrlAndChannel(guildId: string, feedUrl: string, channelId: string): Promise<RssFeed | null> {
+        const repository = AppDataSource.getRepository(RssFeed);
+
+        const single = await repository.findOne({ where: { GuildId: guildId, FeedUrl: feedUrl, ChannelId: channelId } });
+
+        return single;
+    }
 }

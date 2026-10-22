@@ -15,6 +15,7 @@ import Ignore from "./commands/ignore";
 import Kick from "./commands/kick";
 import Linkonly from "./commands/linkonly";
 import Poll from "./commands/poll";
+import Rss from "./commands/rss";
 import Role from "./commands/Role/role";
 import ConfigRole from "./commands/Role/config";
 import Rules from "./commands/rules";
@@ -57,6 +58,7 @@ export default class Registry {
         CoreClient.RegisterCommand("kick", new Kick());
         CoreClient.RegisterCommand("linkonly", new Linkonly());
         CoreClient.RegisterCommand("poll", new Poll());
+        CoreClient.RegisterCommand("rss", new Rss());
         CoreClient.RegisterCommand("rules", new Rules());
         CoreClient.RegisterCommand("say", new Say());
         CoreClient.RegisterCommand("setup", new Setup());
