@@ -2,7 +2,7 @@ import { Client, Collection } from "discord.js";
 import { CoreClient } from "../../src/client/client";
 import EmbedColours from "../../src/constants/EmbedColours";
 import RssFeed from "../../src/database/entities/RssFeed";
-import AppLogger from "../../src/helpers/AppLogger";
+import ChannelHelper from "../../src/helpers/ChannelHelper";
 import RssFeedHelper from "../../src/helpers/RssFeedHelper";
 import RssTimer from "../../src/timers/RssTimer";
 
@@ -24,24 +24,20 @@ describe("RssTimer", () => {
     let fetchAll: jest.SpyInstance;
     let fetchFeed: jest.SpyInstance;
     let getNewItems: jest.SpyInstance;
+    let buildItemEmbed: jest.SpyInstance;
+    let resolveSendable: jest.SpyInstance;
     let save: jest.SpyInstance;
-    let appLoggerError: jest.SpyInstance;
+    let consoleError: jest.SpyInstance;
     let send: jest.Mock;
-    let channelFetch: jest.Mock;
     let mockClient: Client;
 
     beforeEach(() => {
         send = jest.fn().mockResolvedValue(undefined);
-        channelFetch = jest.fn().mockResolvedValue({
-            id: channelId,
-            isSendable: () => true,
-            send,
-        });
 
         mockClient = {
             channels: {
                 cache: new Collection(),
-                fetch: channelFetch,
+                fetch: jest.fn(),
             },
         } as unknown as Client;
 
@@ -69,12 +65,17 @@ describe("RssTimer", () => {
                 contentSnippet: "Body 2",
             },
         ]);
+        buildItemEmbed = jest.spyOn(RssFeedHelper, "BuildItemEmbed");
+        resolveSendable = jest.spyOn(ChannelHelper, "ResolveSendable").mockResolvedValue({
+            id: channelId,
+            send,
+        } as never);
         const savedGuids: Array<string | undefined> = [];
         save = jest.spyOn(RssFeed.prototype, "Save").mockImplementation(async function (this: RssFeed) {
             savedGuids.push(this.LastFetchedItemGuid);
         });
         (save as jest.Mock & { savedGuids: Array<string | undefined> }).savedGuids = savedGuids;
-        appLoggerError = jest.spyOn(AppLogger, "error").mockImplementation(() => undefined);
+        consoleError = jest.spyOn(console, "error").mockImplementation(() => undefined);
     });
 
     afterEach(() => {
@@ -100,6 +101,8 @@ describe("RssTimer", () => {
     test("EXPECT new items to be posted oldest-first and lastFetchedItemGuid updated after each post", async () => {
         await RssTimer();
 
+        expect(resolveSendable).toHaveBeenCalledWith(mockClient, channelId);
+        expect(buildItemEmbed).toHaveBeenCalledTimes(2);
         expect(send).toHaveBeenCalledTimes(2);
         expect(send.mock.calls[0][0].embeds[0].data).toEqual(
             expect.objectContaining({
@@ -137,10 +140,10 @@ describe("RssTimer", () => {
             fetchFeed.mockRejectedValue(new Error("Status code 500"));
         });
 
-        test("EXPECT the error to be logged via AppLogger", async () => {
+        test("EXPECT the error to be logged via console.error", async () => {
             await RssTimer();
 
-            expect(appLoggerError).toHaveBeenCalledWith(
+            expect(consoleError).toHaveBeenCalledWith(
                 expect.stringContaining("Status code 500"),
                 expect.any(Error),
             );
@@ -167,12 +170,12 @@ describe("RssTimer", () => {
     });
 
     test("EXPECT a missing channel to be logged and skipped", async () => {
-        channelFetch.mockResolvedValue(null);
+        resolveSendable.mockResolvedValue(null);
 
         await RssTimer();
 
         expect(send).not.toHaveBeenCalled();
-        expect(appLoggerError).toHaveBeenCalledWith(
+        expect(consoleError).toHaveBeenCalledWith(
             expect.stringContaining("not found or not sendable"),
         );
     });

@@ -1,4 +1,6 @@
+import { EmbedBuilder } from "discord.js";
 import Parser from "rss-parser";
+import EmbedColours from "../constants/EmbedColours";
 
 export type RssFeed = Parser.Output<Record<string, unknown>>;
 export type RssFeedItem = Parser.Item;
@@ -19,6 +21,36 @@ export default class RssFeedHelper {
             const message = error instanceof Error ? error.message : String(error);
             throw new Error(`Failed to fetch or parse RSS feed: ${message}`);
         }
+    }
+
+    public static BuildItemEmbed(feedTitle: string | undefined, item: RssFeedItem): EmbedBuilder {
+        const embed = new EmbedBuilder()
+            .setColor(EmbedColours.Ok)
+            .setTitle(item.title ? item.title.slice(0, 256) : "New RSS item");
+
+        if (feedTitle) {
+            embed.setAuthor({ name: feedTitle.slice(0, 256) });
+        }
+
+        if (item.link) {
+            embed.setURL(item.link);
+        }
+
+        const description = item.contentSnippet || item.content || item.summary;
+
+        if (description) {
+            embed.setDescription(String(description).slice(0, 4000));
+        }
+
+        if (item.isoDate || item.pubDate) {
+            const parsedDate = item.isoDate ? new Date(item.isoDate) : new Date(item.pubDate!);
+
+            if (!Number.isNaN(parsedDate.getTime())) {
+                embed.setTimestamp(parsedDate);
+            }
+        }
+
+        return embed;
     }
 
     /**
