@@ -192,3 +192,29 @@ describe("GetItemGuid", () => {
         expect(RssFeedHelper.GetItemGuid(item)).toBe("https://example.com/1");
     });
 });
+
+describe("BuildItemEmbed", () => {
+    test("EXPECT title, author, url and description to be set from the feed item", () => {
+        const embed = RssFeedHelper.BuildItemEmbed("Example Feed", {
+            title: "Item title",
+            link: "https://example.com/1",
+            contentSnippet: "Body",
+            isoDate: "2026-01-02T03:04:05.000Z",
+        });
+
+        expect(embed.data).toEqual(
+            expect.objectContaining({
+                title: "Item title",
+                url: "https://example.com/1",
+                description: "Body",
+                author: expect.objectContaining({ name: "Example Feed" }),
+            }),
+        );
+    });
+
+    test("EXPECT a fallback title when the item has no title", () => {
+        const embed = RssFeedHelper.BuildItemEmbed(undefined, {});
+
+        expect(embed.data.title).toBe("New RSS item");
+    });
+});

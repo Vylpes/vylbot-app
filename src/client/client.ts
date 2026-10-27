@@ -13,6 +13,7 @@ import { ButtonEvent } from "../type/buttonEvent";
 import CacheHelper from "../helpers/CacheHelper";
 import TimerHelper from "../helpers/TimerHelper";
 import AutoKick from "../timers/AutoKick";
+import RssTimer from "../timers/RssTimer";
 
 export class CoreClient extends Client {
     private static _commandItems: ICommandItem[];
@@ -66,6 +67,7 @@ export class CoreClient extends Client {
                 console.log("Data Source Initialized");
 
                 this._timerHelper.AddTimer("0 * * * *", "Europe/London", AutoKick, false);
+                this._timerHelper.AddTimer("*/15 * * * *", "Europe/London", RssTimer, false);
 
                 this._timerHelper.StartAllTimers();
             })
