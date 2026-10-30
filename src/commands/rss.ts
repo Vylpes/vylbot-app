@@ -27,6 +27,15 @@ export default class Rss extends Command {
                             .setName("channel")
                             .setDescription("The channel to send new items to")
                             .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
+                            .setRequired(true)))
+            .addSubcommand(subcommand =>
+                subcommand
+                    .setName("remove")
+                    .setDescription("Unsubscribe from an RSS feed")
+                    .addStringOption(option =>
+                        option
+                            .setName("id")
+                            .setDescription("The feed ID to remove")
                             .setRequired(true)));
     }
 
@@ -37,6 +46,9 @@ export default class Rss extends Command {
         switch (interaction.options.getSubcommand()) {
             case "add":
                 await this.AddFeed(interaction);
+                break;
+            case "remove":
+                await this.RemoveFeed(interaction);
                 break;
             default:
                 await interaction.reply("Subcommand not found.");
@@ -112,5 +124,50 @@ export default class Rss extends Command {
             ]);
 
         await interaction.editReply({ embeds: [ embed ] });
+    }
+
+    private async RemoveFeed(interaction: ChatInputCommandInteraction) {
+        if (!interaction.guildId) return;
+
+        const feedId = interaction.options.getString("id")?.trim();
+
+        if (!feedId) {
+            await interaction.reply("Fields are required.");
+            return;
+        }
+
+        const subscription = await RssFeed.FetchByFeedId(feedId.toUpperCase(), interaction.guildId);
+
+        if (!subscription) {
+            await interaction.reply("RSS feed not found.");
+            return;
+        }
+
+        try {
+            await RssFeed.Remove(RssFeed, subscription);
+        } catch {
+            await interaction.reply("Failed to remove the RSS feed subscription.");
+            return;
+        }
+
+        const embed = new EmbedBuilder()
+            .setColor(EmbedColours.Ok)
+            .setTitle("RSS Feed Removed")
+            .addFields([
+                {
+                    name: "ID",
+                    value: `\`${subscription.FeedId}\``
+                },
+                {
+                    name: "URL",
+                    value: subscription.FeedUrl
+                },
+                {
+                    name: "Channel",
+                    value: `<#${subscription.ChannelId}>`
+                }
+            ]);
+
+        await interaction.reply({ embeds: [ embed ] });
     }
 }
