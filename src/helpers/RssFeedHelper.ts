@@ -1,12 +1,14 @@
-import { EmbedBuilder } from "discord.js";
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from "discord.js";
 import Parser from "rss-parser";
 import EmbedColours from "../constants/EmbedColours";
+import RssFeedEntity from "../database/entities/RssFeed";
 
 export type RssFeed = Parser.Output<Record<string, unknown>>;
 export type RssFeedItem = Parser.Item;
 
 const DEFAULT_FETCH_TIMEOUT_MS = 10_000;
 const DEFAULT_ROTATED_LAST_GUID_CAP = 10;
+export const RSS_LIST_PAGE_SIZE = 5;
 
 export default class RssFeedHelper {
     public static async FetchFeed(url: string): Promise<RssFeed> {
@@ -89,6 +91,42 @@ export default class RssFeedHelper {
         }
 
         return newItems.reverse();
+    }
+
+
+    public static GenerateListPage(feeds: RssFeedEntity[], page: number): { embed: EmbedBuilder, row: ActionRowBuilder<ButtonBuilder> } | null {
+        const sorted = [ ...feeds ].sort((a, b) => a.FeedId.localeCompare(b.FeedId));
+        const totalPages = Math.ceil(sorted.length / RSS_LIST_PAGE_SIZE);
+
+        if (sorted.length === 0 || page < 0 || page >= totalPages) {
+            return null;
+        }
+
+        const pageFeeds = sorted.slice(page * RSS_LIST_PAGE_SIZE, (page + 1) * RSS_LIST_PAGE_SIZE);
+        const description = pageFeeds
+            .map(feed => `**${feed.FeedId}:** <#${feed.ChannelId}>\n${feed.FeedUrl}`)
+            .join("\n\n");
+
+        const embed = new EmbedBuilder()
+            .setColor(EmbedColours.Ok)
+            .setTitle("RSS Feeds")
+            .setDescription(description)
+            .setFooter({ text: `${sorted.length} feed${sorted.length === 1 ? "" : "s"} · Page ${page + 1} of ${totalPages}` });
+
+        const row = new ActionRowBuilder<ButtonBuilder>()
+            .addComponents(
+                new ButtonBuilder()
+                    .setCustomId(`rss list ${page - 1}`)
+                    .setLabel("Previous")
+                    .setStyle(ButtonStyle.Primary)
+                    .setDisabled(page === 0),
+                new ButtonBuilder()
+                    .setCustomId(`rss list ${page + 1}`)
+                    .setLabel("Next")
+                    .setStyle(ButtonStyle.Primary)
+                    .setDisabled(page + 1 >= totalPages));
+
+        return { embed, row };
     }
 
     public static GetItemGuid(item: RssFeedItem): string | undefined {
