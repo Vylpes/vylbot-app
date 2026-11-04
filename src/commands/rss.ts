@@ -36,7 +36,11 @@ export default class Rss extends Command {
                         option
                             .setName("id")
                             .setDescription("The feed ID to remove")
-                            .setRequired(true)));
+                            .setRequired(true)))
+            .addSubcommand(subcommand =>
+                subcommand
+                    .setName("list")
+                    .setDescription("List RSS feed subscriptions for this server"));
     }
 
     public override async execute(interaction: ChatInputCommandInteraction) {
@@ -49,6 +53,9 @@ export default class Rss extends Command {
                 break;
             case "remove":
                 await this.RemoveFeed(interaction);
+                break;
+            case "list":
+                await this.ListFeeds(interaction);
                 break;
             default:
                 await interaction.reply("Subcommand not found.");
@@ -169,5 +176,28 @@ export default class Rss extends Command {
             ]);
 
         await interaction.reply({ embeds: [ embed ] });
+    }
+
+    private async ListFeeds(interaction: ChatInputCommandInteraction) {
+        if (!interaction.guildId) return;
+
+        const feeds = await RssFeed.FetchAllByGuildId(interaction.guildId) ?? [];
+
+        if (feeds.length === 0) {
+            await interaction.reply("No RSS feeds are configured for this server.");
+            return;
+        }
+
+        const page = RssFeedHelper.GenerateListPage(feeds, 0);
+
+        if (!page) {
+            await interaction.reply("No RSS feeds are configured for this server.");
+            return;
+        }
+
+        await interaction.reply({
+            embeds: [ page.embed ],
+            components: [ page.row ],
+        });
     }
 }

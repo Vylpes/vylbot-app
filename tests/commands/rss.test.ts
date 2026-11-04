@@ -45,7 +45,7 @@ function createInteraction(options?: {
 }
 
 describe("constructor", () => {
-    test("EXPECT CommandBuilder to define the moderator-only /rss add and remove commands", () => {
+    test("EXPECT CommandBuilder to define the moderator-only /rss add, remove, and list commands", () => {
         const rss = new Rss();
         const json = rss.CommandBuilder.toJSON();
 
@@ -53,7 +53,32 @@ describe("constructor", () => {
         expect(json.description).toBe("Manage RSS feed subscriptions");
         expect(json.default_member_permissions).toBe(PermissionFlagsBits.ModerateMembers.toString());
         expect(json.dm_permission).toBe(false);
-        expect(json.options).toEqual([
+
+        const subcommands = (json.options ?? []).map((option: {
+            type: number;
+            name: string;
+            description: string;
+            options?: Array<{
+                type: number;
+                name: string;
+                description: string;
+                required?: boolean;
+                channel_types?: number[];
+            }>;
+        }) => ({
+            type: option.type,
+            name: option.name,
+            description: option.description,
+            options: option.options?.map((child) => ({
+                type: child.type,
+                name: child.name,
+                description: child.description,
+                required: child.required,
+                channel_types: child.channel_types,
+            })) ?? [],
+        }));
+
+        expect(subcommands).toEqual([
             {
                 type: 1,
                 name: "add",
@@ -63,17 +88,18 @@ describe("constructor", () => {
                         type: 3,
                         name: "url",
                         description: "The RSS feed URL",
-                        required: true
+                        required: true,
+                        channel_types: undefined,
                     },
                     {
+                        type: 7,
+                        name: "channel",
+                        description: "The channel to send new items to",
+                        required: true,
                         channel_types: [
                             ChannelType.GuildText,
                             ChannelType.GuildAnnouncement
                         ],
-                        name: "channel",
-                        description: "The channel to send new items to",
-                        required: true,
-                        type: 7
                     }
                 ]
             },
@@ -86,9 +112,16 @@ describe("constructor", () => {
                         type: 3,
                         name: "id",
                         description: "The feed ID to remove",
-                        required: true
+                        required: true,
+                        channel_types: undefined,
                     }
                 ]
+            },
+            {
+                type: 1,
+                name: "list",
+                description: "List RSS feed subscriptions for this server",
+                options: [],
             }
         ]);
     });
@@ -97,6 +130,7 @@ describe("constructor", () => {
 describe("execute", () => {
     let fetchByUrlAndChannel: jest.SpyInstance;
     let fetchByFeedId: jest.SpyInstance;
+    let fetchAllByGuildId: jest.SpyInstance;
     let fetchFeed: jest.SpyInstance;
     let save: jest.SpyInstance;
     let remove: jest.SpyInstance;
@@ -104,6 +138,7 @@ describe("execute", () => {
     beforeEach(() => {
         fetchByUrlAndChannel = jest.spyOn(RssFeed, "FetchByUrlAndChannel").mockResolvedValue(null);
         fetchByFeedId = jest.spyOn(RssFeed, "FetchByFeedId").mockResolvedValue(null);
+        fetchAllByGuildId = jest.spyOn(RssFeed, "FetchAllByGuildId").mockResolvedValue([]);
         fetchFeed = jest.spyOn(RssFeedHelper, "FetchFeed").mockResolvedValue({
             title: "Example Feed",
             items: [
@@ -392,6 +427,53 @@ describe("execute", () => {
                         { name: "Channel", value: `<#${channelId}>` }
                     ]
                 });
+            });
+        });
+    });
+
+    describe("list", () => {
+        describe("GIVEN no feeds are configured", () => {
+            test("EXPECT an empty-state reply", async () => {
+                fetchAllByGuildId.mockResolvedValue([]);
+
+                const rss = new Rss();
+                const interaction = createInteraction({ subcommand: "list" });
+
+                await rss.execute(interaction);
+
+                expect(fetchAllByGuildId).toHaveBeenCalledWith(guildId);
+                expect(interaction.reply).toHaveBeenCalledWith("No RSS feeds are configured for this server.");
+            });
+        });
+
+        describe("GIVEN feeds exist for the guild", () => {
+            test("EXPECT a paginated embed with feed id, channel, and url", async () => {
+                const feedA = new RssFeed(guildId, "https://a.example/feed.xml", "channel-a");
+                feedA.FeedId = "AAAAA";
+                const feedB = new RssFeed(guildId, "https://b.example/feed.xml", "channel-b");
+                feedB.FeedId = "BBBBB";
+                fetchAllByGuildId.mockResolvedValue([ feedB, feedA ]);
+
+                const rss = new Rss();
+                const interaction = createInteraction({ subcommand: "list" });
+
+                await rss.execute(interaction);
+
+                const payload = (interaction.reply as jest.Mock).mock.calls[0][0];
+                expect(payload.embeds).toHaveLength(1);
+                expect(payload.components).toHaveLength(1);
+                expect(payload.embeds[0].toJSON()).toMatchObject({
+                    color: EmbedColours.Ok,
+                    title: "RSS Feeds",
+                    description: "**AAAAA:** <#channel-a>\nhttps://a.example/feed.xml\n\n**BBBBB:** <#channel-b>\nhttps://b.example/feed.xml",
+                    footer: { text: "2 feeds · Page 1 of 1" }
+                });
+
+                const row = payload.components[0].toJSON();
+                expect(row.components[0].label).toBe("Previous");
+                expect(row.components[0].disabled).toBe(true);
+                expect(row.components[1].label).toBe("Next");
+                expect(row.components[1].disabled).toBe(true);
             });
         });
     });

@@ -41,6 +41,7 @@ import MessageCreate from "./events/MessageEvents/MessageCreate";
 
 // Button Event Imports
 import BunnyButtonEvent from "./buttonEvents/bunny";
+import RssButtonEvent from "./buttonEvents/rss";
 import Verify from "./buttonEvents/verify";
 
 export default class Registry {
@@ -95,6 +96,7 @@ export default class Registry {
 
     public static RegisterButtonEvents() {
         CoreClient.RegisterButtonEvent("bunny", new BunnyButtonEvent());
+        CoreClient.RegisterButtonEvent("rss", new RssButtonEvent());
         CoreClient.RegisterButtonEvent("verify", new Verify());
     }
 }
