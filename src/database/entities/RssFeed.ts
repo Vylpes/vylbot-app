@@ -12,6 +12,8 @@ export default class RssFeed extends BaseEntity {
         this.GuildId = guildId;
         this.FeedUrl = feedUrl;
         this.ChannelId = channelId;
+        this.FailedAttempts = 0;
+        this.Disabled = false;
     }
 
     @Column()
@@ -28,6 +30,12 @@ export default class RssFeed extends BaseEntity {
 
     @Column({ nullable: true })
     LastFetchedItemGuid?: string;
+
+    @Column({ type: "int", default: 0 })
+    FailedAttempts: number;
+
+    @Column({ type: "boolean", default: false })
+    Disabled: boolean;
 
     public static async FetchAllByGuildId(guildId: string): Promise<RssFeed[] | null> {
         const repository = AppDataSource.getRepository(RssFeed);
@@ -51,5 +59,11 @@ export default class RssFeed extends BaseEntity {
         const single = await repository.findOne({ where: { GuildId: guildId, FeedUrl: feedUrl, ChannelId: channelId } });
 
         return single;
+    }
+
+    public static async FetchAllEnabled(): Promise<RssFeed[]> {
+        const repository = AppDataSource.getRepository(RssFeed);
+
+        return repository.find({ where: { Disabled: false } });
     }
 }

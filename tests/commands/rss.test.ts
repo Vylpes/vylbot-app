@@ -45,7 +45,7 @@ function createInteraction(options?: {
 }
 
 describe("constructor", () => {
-    test("EXPECT CommandBuilder to define the moderator-only /rss add, remove, and list commands", () => {
+    test("EXPECT CommandBuilder to define the moderator-only /rss commands including test/disable/enable", () => {
         const rss = new Rss();
         const json = rss.CommandBuilder.toJSON();
 
@@ -122,6 +122,48 @@ describe("constructor", () => {
                 name: "list",
                 description: "List RSS feed subscriptions for this server",
                 options: [],
+            },
+            {
+                type: 1,
+                name: "test",
+                description: "Manually test an RSS feed URL",
+                options: [
+                    {
+                        type: 3,
+                        name: "url",
+                        description: "The RSS feed URL to test",
+                        required: true,
+                        channel_types: undefined,
+                    }
+                ]
+            },
+            {
+                type: 1,
+                name: "disable",
+                description: "Disable an RSS feed subscription",
+                options: [
+                    {
+                        type: 3,
+                        name: "id",
+                        description: "The feed ID to disable",
+                        required: true,
+                        channel_types: undefined,
+                    }
+                ]
+            },
+            {
+                type: 1,
+                name: "enable",
+                description: "Enable an RSS feed subscription",
+                options: [
+                    {
+                        type: 3,
+                        name: "id",
+                        description: "The feed ID to enable",
+                        required: true,
+                        channel_types: undefined,
+                    }
+                ]
             }
         ]);
     });
@@ -474,6 +516,190 @@ describe("execute", () => {
                 expect(row.components[0].disabled).toBe(true);
                 expect(row.components[1].label).toBe("Next");
                 expect(row.components[1].disabled).toBe(true);
+            });
+        });
+    });
+
+    describe("test", () => {
+        describe("GIVEN required fields are missing", () => {
+            test.each([
+                [ "url", { url: null } ],
+                [ "url", { url: "   " } ]
+            ])("EXPECT a missing %s to be rejected", async (_field, overrides) => {
+                const rss = new Rss();
+                const interaction = createInteraction({ subcommand: "test", ...overrides });
+
+                await rss.execute(interaction);
+
+                expect(interaction.reply).toHaveBeenCalledWith("Fields are required.");
+                expect(fetchFeed).not.toHaveBeenCalled();
+            });
+        });
+
+        describe("GIVEN the feed can be fetched", () => {
+            test("EXPECT a success embed with title and item count", async () => {
+                const rss = new Rss();
+                const interaction = createInteraction({ subcommand: "test" });
+
+                await rss.execute(interaction);
+
+                expect(interaction.deferReply).toHaveBeenCalledTimes(1);
+                expect(fetchFeed).toHaveBeenCalledWith(feedUrl);
+
+                const payload = (interaction.editReply as jest.Mock).mock.calls[0][0];
+                expect(payload.embeds[0].toJSON()).toEqual({
+                    color: EmbedColours.Ok,
+                    title: "RSS Feed Test Successful",
+                    description: "Example Feed",
+                    fields: [
+                        { name: "URL", value: feedUrl },
+                        { name: "Items", value: "2", inline: true },
+                    ]
+                });
+            });
+        });
+
+        describe("GIVEN the feed cannot be fetched", () => {
+            test("EXPECT a failure embed", async () => {
+                fetchFeed.mockRejectedValue(new Error("Status code 404"));
+
+                const rss = new Rss();
+                const interaction = createInteraction({ subcommand: "test" });
+
+                await rss.execute(interaction);
+
+                const payload = (interaction.editReply as jest.Mock).mock.calls[0][0];
+                expect(payload.embeds[0].toJSON()).toEqual({
+                    color: EmbedColours.Danger,
+                    title: "RSS Feed Test Failed",
+                    fields: [
+                        { name: "URL", value: feedUrl },
+                        { name: "Error", value: "Status code 404" },
+                    ]
+                });
+            });
+        });
+    });
+
+    describe("disable", () => {
+        describe("GIVEN the feed does not exist", () => {
+            test("EXPECT an error reply", async () => {
+                fetchByFeedId.mockResolvedValue(null);
+
+                const rss = new Rss();
+                const interaction = createInteraction({ subcommand: "disable", id: " missing " });
+
+                await rss.execute(interaction);
+
+                expect(fetchByFeedId).toHaveBeenCalledWith("MISSING", guildId);
+                expect(interaction.reply).toHaveBeenCalledWith("RSS feed not found.");
+                expect(save).not.toHaveBeenCalled();
+            });
+        });
+
+        describe("GIVEN the feed is already disabled", () => {
+            test("EXPECT an already-disabled reply", async () => {
+                const subscription = new RssFeed(guildId, feedUrl, channelId);
+                subscription.FeedId = feedId;
+                subscription.Disabled = true;
+                fetchByFeedId.mockResolvedValue(subscription);
+
+                const rss = new Rss();
+                const interaction = createInteraction({ subcommand: "disable" });
+
+                await rss.execute(interaction);
+
+                expect(interaction.reply).toHaveBeenCalledWith("This RSS feed is already disabled.");
+                expect(save).not.toHaveBeenCalled();
+            });
+        });
+
+        describe("GIVEN a valid enabled feed", () => {
+            test("EXPECT the feed to be disabled and a confirmation embed sent", async () => {
+                const subscription = new RssFeed(guildId, feedUrl, channelId);
+                subscription.FeedId = feedId;
+                fetchByFeedId.mockResolvedValue(subscription);
+
+                const rss = new Rss();
+                const interaction = createInteraction({ subcommand: "disable" });
+
+                await rss.execute(interaction);
+
+                expect(subscription.Disabled).toBe(true);
+                expect(save).toHaveBeenCalledWith(RssFeed, subscription);
+
+                const payload = (interaction.reply as jest.Mock).mock.calls[0][0];
+                expect(payload.embeds[0].toJSON()).toEqual({
+                    color: EmbedColours.Ok,
+                    title: "RSS Feed Disabled",
+                    fields: [
+                        { name: "ID", value: `\`${feedId}\`` },
+                        { name: "URL", value: feedUrl },
+                        { name: "Channel", value: `<#${channelId}>` }
+                    ]
+                });
+            });
+        });
+    });
+
+    describe("enable", () => {
+        describe("GIVEN the feed does not exist", () => {
+            test("EXPECT an error reply", async () => {
+                fetchByFeedId.mockResolvedValue(null);
+
+                const rss = new Rss();
+                const interaction = createInteraction({ subcommand: "enable" });
+
+                await rss.execute(interaction);
+
+                expect(interaction.reply).toHaveBeenCalledWith("RSS feed not found.");
+                expect(save).not.toHaveBeenCalled();
+            });
+        });
+
+        describe("GIVEN the feed is already enabled", () => {
+            test("EXPECT an already-enabled reply", async () => {
+                const subscription = new RssFeed(guildId, feedUrl, channelId);
+                subscription.FeedId = feedId;
+                fetchByFeedId.mockResolvedValue(subscription);
+
+                const rss = new Rss();
+                const interaction = createInteraction({ subcommand: "enable" });
+
+                await rss.execute(interaction);
+
+                expect(interaction.reply).toHaveBeenCalledWith("This RSS feed is already enabled.");
+                expect(save).not.toHaveBeenCalled();
+            });
+        });
+
+        describe("GIVEN a valid disabled feed", () => {
+            test("EXPECT the feed to be enabled, failures reset, and a confirmation embed sent", async () => {
+                const subscription = new RssFeed(guildId, feedUrl, channelId);
+                subscription.FeedId = feedId;
+                subscription.Disabled = true;
+                subscription.FailedAttempts = 4;
+                fetchByFeedId.mockResolvedValue(subscription);
+
+                const rss = new Rss();
+                const interaction = createInteraction({ subcommand: "enable" });
+
+                await rss.execute(interaction);
+
+                expect(subscription.Disabled).toBe(false);
+                expect(subscription.FailedAttempts).toBe(0);
+                expect(save).toHaveBeenCalledWith(RssFeed, subscription);
+
+                const payload = (interaction.reply as jest.Mock).mock.calls[0][0];
+                expect(payload.embeds[0].toJSON()).toEqual({
+                    color: EmbedColours.Ok,
+                    title: "RSS Feed Enabled",
+                    fields: [
+                        { name: "ID", value: `\`${feedId}\`` },
+                        { name: "URL", value: feedUrl },
+                        { name: "Channel", value: `<#${channelId}>` }
+                    ]
+                });
             });
         });
     });

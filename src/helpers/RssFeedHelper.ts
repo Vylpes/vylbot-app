@@ -9,6 +9,8 @@ export type RssFeedItem = Parser.Item;
 const DEFAULT_FETCH_TIMEOUT_MS = 10_000;
 const DEFAULT_ROTATED_LAST_GUID_CAP = 10;
 export const RSS_LIST_PAGE_SIZE = 5;
+export const RSS_FETCH_RETRY_COUNT = 1;
+export const RSS_MAX_FAILED_ATTEMPTS = 5;
 
 export default class RssFeedHelper {
     public static async FetchFeed(url: string): Promise<RssFeed> {
@@ -23,6 +25,35 @@ export default class RssFeedHelper {
             const message = error instanceof Error ? error.message : String(error);
             throw new Error(`Failed to fetch or parse RSS feed: ${message}`);
         }
+    }
+
+    /**
+     * Fetches a feed, retrying once on failure before giving up.
+     * A "failed attempt" for monitoring should only be counted after this returns an error.
+     */
+    public static async FetchFeedWithRetry(
+        url: string,
+        retries: number = RSS_FETCH_RETRY_COUNT,
+    ): Promise<RssFeed> {
+        let lastError: unknown;
+
+        for (let attempt = 0; attempt <= retries; attempt++) {
+            try {
+                if (attempt > 0) {
+                    console.log(`RSS: retrying fetch for ${url} (attempt ${attempt + 1})`);
+                }
+
+                return await RssFeedHelper.FetchFeed(url);
+            } catch (error) {
+                lastError = error;
+                const message = error instanceof Error ? error.message : String(error);
+                console.error(`RSS: fetch failed for ${url}: ${message}`);
+            }
+        }
+
+        throw lastError instanceof Error
+            ? lastError
+            : new Error(`Failed to fetch or parse RSS feed: ${String(lastError)}`);
     }
 
     public static BuildItemEmbed(feedTitle: string | undefined, item: RssFeedItem): EmbedBuilder {
@@ -104,7 +135,10 @@ export default class RssFeedHelper {
 
         const pageFeeds = sorted.slice(page * RSS_LIST_PAGE_SIZE, (page + 1) * RSS_LIST_PAGE_SIZE);
         const description = pageFeeds
-            .map(feed => `**${feed.FeedId}:** <#${feed.ChannelId}>\n${feed.FeedUrl}`)
+            .map(feed => {
+                const status = feed.Disabled ? " [disabled]" : "";
+                return `**${feed.FeedId}${status}:** <#${feed.ChannelId}>\n${feed.FeedUrl}`;
+            })
             .join("\n\n");
 
         const embed = new EmbedBuilder()

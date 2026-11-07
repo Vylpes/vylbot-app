@@ -3,11 +3,13 @@ import { CoreClient } from "../client/client";
 import EmbedColours from "../constants/EmbedColours";
 import RssFeed from "../database/entities/RssFeed";
 import ChannelHelper from "../helpers/ChannelHelper";
-import RssFeedHelper from "../helpers/RssFeedHelper";
+import RssFeedHelper, { RSS_MAX_FAILED_ATTEMPTS } from "../helpers/RssFeedHelper";
 
 export default async function RssTimer() {
     const client = CoreClient.baseClient;
-    const feeds = await RssFeed.FetchAll(RssFeed);
+    const feeds = await RssFeed.FetchAllEnabled();
+
+    console.log(`RSS: processing ${feeds.length} enabled feed(s)`);
 
     for (const feed of feeds) {
         try {
@@ -18,16 +20,25 @@ export default async function RssTimer() {
                 `RSS feed ${feed.FeedId} (${feed.FeedUrl}) failed: ${message}`,
                 error,
             );
-            await sendFeedError(client, feed, message);
+            await recordFeedFailure(client, feed, message);
         }
     }
 }
 
 async function processFeed(client: Client, feed: RssFeed): Promise<void> {
-    const parsed = await RssFeedHelper.FetchFeed(feed.FeedUrl);
+    console.log(`RSS: fetching feed ${feed.FeedId} (${feed.FeedUrl})`);
+
+    const parsed = await RssFeedHelper.FetchFeedWithRetry(feed.FeedUrl);
     const newItems = RssFeedHelper.GetNewItems(parsed, feed.LastFetchedItemGuid);
 
+    if (feed.FailedAttempts > 0) {
+        feed.FailedAttempts = 0;
+        await feed.Save(RssFeed, feed);
+        console.log(`RSS: reset FailedAttempts for feed ${feed.FeedId}`);
+    }
+
     if (newItems.length === 0) {
+        console.log(`RSS: feed ${feed.FeedId} has no new items`);
         return;
     }
 
@@ -39,6 +50,8 @@ async function processFeed(client: Client, feed: RssFeed): Promise<void> {
         );
         return;
     }
+
+    console.log(`RSS: posting ${newItems.length} new item(s) for feed ${feed.FeedId}`);
 
     for (const item of newItems) {
         await channel.send({ embeds: [ RssFeedHelper.BuildItemEmbed(parsed.title, item) ] });
@@ -52,6 +65,29 @@ async function processFeed(client: Client, feed: RssFeed): Promise<void> {
     }
 }
 
+async function recordFeedFailure(client: Client, feed: RssFeed, message: string): Promise<void> {
+    feed.FailedAttempts = (feed.FailedAttempts ?? 0) + 1;
+
+    if (feed.FailedAttempts >= RSS_MAX_FAILED_ATTEMPTS) {
+        feed.Disabled = true;
+        console.error(
+            `RSS feed ${feed.FeedId}: disabled after ${feed.FailedAttempts} consecutive failures`,
+        );
+    } else {
+        console.error(
+            `RSS feed ${feed.FeedId}: FailedAttempts now ${feed.FailedAttempts}/${RSS_MAX_FAILED_ATTEMPTS}`,
+        );
+    }
+
+    try {
+        await feed.Save(RssFeed, feed);
+    } catch (saveError) {
+        console.error(`RSS feed ${feed.FeedId}: failed to persist failure state`, saveError);
+    }
+
+    await sendFeedError(client, feed, message);
+}
+
 async function sendFeedError(client: Client, feed: RssFeed, message: string): Promise<void> {
     try {
         const channel = await ChannelHelper.ResolveSendable(client, feed.ChannelId);
@@ -60,25 +96,39 @@ async function sendFeedError(client: Client, feed: RssFeed, message: string): Pr
             return;
         }
 
+        const fields = [
+            {
+                name: "Feed ID",
+                value: `\`${feed.FeedId}\``,
+                inline: true,
+            },
+            {
+                name: "Failed Attempts",
+                value: `${feed.FailedAttempts}/${RSS_MAX_FAILED_ATTEMPTS}`,
+                inline: true,
+            },
+            {
+                name: "URL",
+                value: feed.FeedUrl,
+            },
+            {
+                name: "Error",
+                value: message.slice(0, 1000),
+            },
+        ];
+
+        if (feed.Disabled) {
+            fields.push({
+                name: "Status",
+                value: "Feed has been automatically disabled after consecutive failures. Use `/rss enable` to re-enable.",
+            });
+        }
+
         const embed = new EmbedBuilder()
             .setColor(EmbedColours.Danger)
             .setTitle("RSS Feed Error")
             .setDescription("Failed to fetch or process an RSS feed.")
-            .addFields([
-                {
-                    name: "Feed ID",
-                    value: `\`${feed.FeedId}\``,
-                    inline: true,
-                },
-                {
-                    name: "URL",
-                    value: feed.FeedUrl,
-                },
-                {
-                    name: "Error",
-                    value: message.slice(0, 1000),
-                },
-            ]);
+            .addFields(fields);
 
         await channel.send({ embeds: [ embed ] });
     } catch (sendError) {
