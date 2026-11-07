@@ -81,6 +81,62 @@ describe("FetchFeed", () => {
     });
 });
 
+describe("FetchFeedWithRetry", () => {
+    let parseURLMock: jest.Mock;
+    let consoleError: jest.SpyInstance;
+    let consoleLog: jest.SpyInstance;
+
+    beforeEach(() => {
+        parseURLMock = jest.fn();
+        MockParser.mockImplementation(() => ({
+            parseURL: parseURLMock,
+        } as unknown as Parser));
+        consoleError = jest.spyOn(console, "error").mockImplementation(() => undefined);
+        consoleLog = jest.spyOn(console, "log").mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+        jest.restoreAllMocks();
+    });
+
+    test("EXPECT success on the first attempt without retrying", async () => {
+        const mockFeed: RssFeed = { title: "Example Feed", items: [] };
+        parseURLMock.mockResolvedValue(mockFeed);
+
+        const result = await RssFeedHelper.FetchFeedWithRetry("https://example.com/feed.xml");
+
+        expect(result).toEqual(mockFeed);
+        expect(parseURLMock).toHaveBeenCalledTimes(1);
+        expect(consoleLog).not.toHaveBeenCalled();
+    });
+
+    test("EXPECT a single retry after the first failure", async () => {
+        const mockFeed: RssFeed = { title: "Example Feed", items: [] };
+        parseURLMock
+            .mockRejectedValueOnce(new Error("Status code 500"))
+            .mockResolvedValueOnce(mockFeed);
+
+        const result = await RssFeedHelper.FetchFeedWithRetry("https://example.com/feed.xml");
+
+        expect(result).toEqual(mockFeed);
+        expect(parseURLMock).toHaveBeenCalledTimes(2);
+        expect(consoleError).toHaveBeenCalledWith(
+            expect.stringContaining("Status code 500"),
+        );
+        expect(consoleLog).toHaveBeenCalledWith(
+            expect.stringContaining("retrying fetch"),
+        );
+    });
+
+    test("EXPECT the error to be thrown after the initial attempt and one retry both fail", async () => {
+        parseURLMock.mockRejectedValue(new Error("Status code 500"));
+
+        await expect(RssFeedHelper.FetchFeedWithRetry("https://example.com/feed.xml"))
+            .rejects.toThrow("Failed to fetch or parse RSS feed: Status code 500");
+        expect(parseURLMock).toHaveBeenCalledTimes(2);
+    });
+});
+
 describe("GetNewItems", () => {
     const feed: RssFeed = {
         title: "Example Feed",

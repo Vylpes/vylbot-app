@@ -10,6 +10,8 @@ describe("constructor", () => {
         expect(feed.ChannelId).toBe("channel-id");
         expect(feed.FeedId).toHaveLength(5);
         expect(feed.Id).toEqual(expect.any(String));
+        expect(feed.FailedAttempts).toBe(0);
+        expect(feed.Disabled).toBe(false);
     });
 });
 
@@ -55,5 +57,28 @@ describe("FetchByUrlAndChannel", () => {
 
             expect(result).toBeNull();
         });
+    });
+});
+
+describe("FetchAllEnabled", () => {
+    let findMock: jest.Mock;
+
+    beforeEach(() => {
+        findMock = jest.fn();
+
+        AppDataSource.getRepository = jest.fn().mockReturnValue({
+            find: findMock
+        });
+    });
+
+    test("EXPECT only non-disabled feeds to be queried", async () => {
+        const feeds = [ new RssFeed("g", "https://example.com/feed.xml", "c") ];
+        findMock.mockResolvedValue(feeds);
+
+        const result = await RssFeed.FetchAllEnabled();
+
+        expect(AppDataSource.getRepository).toHaveBeenCalledWith(RssFeed);
+        expect(findMock).toHaveBeenCalledWith({ where: { Disabled: false } });
+        expect(result).toBe(feeds);
     });
 });

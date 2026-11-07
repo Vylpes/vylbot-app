@@ -16,6 +16,7 @@ describe("GenerateListPage", () => {
         feedB.FeedId = "BBBBB";
         const feedA = new RssFeed("g", "https://a.example/feed.xml", "chan-a");
         feedA.FeedId = "AAAAA";
+        feedA.Disabled = true;
 
         const page = RssFeedHelper.GenerateListPage([ feedB, feedA ], 0);
 
@@ -23,7 +24,7 @@ describe("GenerateListPage", () => {
         expect(page!.embed.toJSON()).toEqual({
             color: EmbedColours.Ok,
             title: "RSS Feeds",
-            description: "**AAAAA:** <#chan-a>\nhttps://a.example/feed.xml\n\n**BBBBB:** <#chan-b>\nhttps://b.example/feed.xml",
+            description: "**AAAAA [disabled]:** <#chan-a>\nhttps://a.example/feed.xml\n\n**BBBBB:** <#chan-b>\nhttps://b.example/feed.xml",
             footer: { text: "2 feeds · Page 1 of 1" },
         });
     });
