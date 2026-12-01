@@ -42,3 +42,7 @@ Start the bot
 ```bash
 yarn start
 ```
+## Documentation
+
+- [RSS Feeds](docs/RSS.md): subscribing channels to RSS feeds with `/rss`, required permissions and example configurations
+- [Registry](docs/Registry.md): registering commands and events
