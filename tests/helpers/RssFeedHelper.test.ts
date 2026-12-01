@@ -274,3 +274,105 @@ describe("BuildItemEmbed", () => {
         expect(embed.data.title).toBe("New RSS item");
     });
 });
+
+describe("BuildItemEmbed edge cases", () => {
+    test("EXPECT content to be used when contentSnippet is missing", () => {
+        const embed = RssFeedHelper.BuildItemEmbed(undefined, { content: "<p>Content</p>" });
+
+        expect(embed.data.description).toBe("<p>Content</p>");
+    });
+
+    test("EXPECT summary to be used when contentSnippet and content are missing", () => {
+        const embed = RssFeedHelper.BuildItemEmbed(undefined, { summary: "Summary" } as RssFeedItem);
+
+        expect(embed.data.description).toBe("Summary");
+    });
+
+    test("EXPECT no description when the item has no body", () => {
+        const embed = RssFeedHelper.BuildItemEmbed(undefined, { title: "Title only" });
+
+        expect(embed.data.description).toBeUndefined();
+    });
+
+    test("EXPECT no author or url when feed title and link are missing", () => {
+        const embed = RssFeedHelper.BuildItemEmbed(undefined, { title: "Title" });
+
+        expect(embed.data.author).toBeUndefined();
+        expect(embed.data.url).toBeUndefined();
+    });
+
+    test("EXPECT title and author to be truncated to 256 characters", () => {
+        const embed = RssFeedHelper.BuildItemEmbed("F".repeat(300), { title: "T".repeat(300) });
+
+        expect(embed.data.title).toHaveLength(256);
+        expect(embed.data.author!.name).toHaveLength(256);
+    });
+
+    test("EXPECT description to be truncated to 4000 characters", () => {
+        const embed = RssFeedHelper.BuildItemEmbed(undefined, { contentSnippet: "D".repeat(5000) });
+
+        expect(embed.data.description).toHaveLength(4000);
+    });
+
+    test("EXPECT isoDate to be used as the timestamp", () => {
+        const embed = RssFeedHelper.BuildItemEmbed(undefined, {
+            isoDate: "2026-01-02T03:04:05.000Z",
+            pubDate: "Mon, 01 Jan 2024 00:00:00 GMT",
+        });
+
+        expect(embed.data.timestamp).toBe("2026-01-02T03:04:05.000Z");
+    });
+
+    test("EXPECT pubDate to be used when isoDate is missing", () => {
+        const embed = RssFeedHelper.BuildItemEmbed(undefined, { pubDate: "Mon, 01 Jan 2024 00:00:00 GMT" });
+
+        expect(embed.data.timestamp).toBe("2024-01-01T00:00:00.000Z");
+    });
+
+    test("EXPECT no timestamp when the date cannot be parsed", () => {
+        const embed = RssFeedHelper.BuildItemEmbed(undefined, { pubDate: "not a date" });
+
+        expect(embed.data.timestamp).toBeUndefined();
+    });
+});
+
+describe("FetchFeed non-Error failures", () => {
+    afterEach(() => {
+        jest.clearAllMocks();
+    });
+
+    test("EXPECT a non-Error rejection to be stringified into the error message", async () => {
+        MockParser.mockImplementation(() => ({
+            parseURL: jest.fn().mockRejectedValue("socket hang up"),
+        } as unknown as Parser));
+
+        await expect(RssFeedHelper.FetchFeed("https://example.com/feed.xml"))
+            .rejects.toThrow("Failed to fetch or parse RSS feed: socket hang up");
+    });
+});
+
+describe("FetchFeedWithRetry with retries disabled", () => {
+    beforeEach(() => {
+        jest.spyOn(console, "error").mockImplementation(() => undefined);
+        jest.spyOn(console, "log").mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+        jest.restoreAllMocks();
+    });
+
+    test("EXPECT a single attempt when retries is 0", async () => {
+        const fetchFeed = jest.spyOn(RssFeedHelper, "FetchFeed").mockRejectedValue(new Error("Status code 500"));
+
+        await expect(RssFeedHelper.FetchFeedWithRetry("https://example.com/feed.xml", 0))
+            .rejects.toThrow("Status code 500");
+        expect(fetchFeed).toHaveBeenCalledTimes(1);
+    });
+
+    test("EXPECT a non-Error failure to be wrapped in an Error", async () => {
+        jest.spyOn(RssFeedHelper, "FetchFeed").mockRejectedValue("boom");
+
+        await expect(RssFeedHelper.FetchFeedWithRetry("https://example.com/feed.xml", 0))
+            .rejects.toThrow("Failed to fetch or parse RSS feed: boom");
+    });
+});

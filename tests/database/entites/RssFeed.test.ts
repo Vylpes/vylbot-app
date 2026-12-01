@@ -82,3 +82,56 @@ describe("FetchAllEnabled", () => {
         expect(result).toBe(feeds);
     });
 });
+
+describe("FetchAllByGuildId", () => {
+    let findMock: jest.Mock;
+
+    beforeEach(() => {
+        findMock = jest.fn();
+
+        AppDataSource.getRepository = jest.fn().mockReturnValue({
+            find: findMock
+        });
+    });
+
+    test("EXPECT all feeds for the guild to be returned", async () => {
+        const feeds = [ new RssFeed("guild-id", "https://example.com/feed.xml", "c") ];
+        findMock.mockResolvedValue(feeds);
+
+        const result = await RssFeed.FetchAllByGuildId("guild-id");
+
+        expect(AppDataSource.getRepository).toHaveBeenCalledWith(RssFeed);
+        expect(findMock).toHaveBeenCalledWith({ where: { GuildId: "guild-id" } });
+        expect(result).toBe(feeds);
+    });
+});
+
+describe("FetchByFeedId", () => {
+    let findOneMock: jest.Mock;
+
+    beforeEach(() => {
+        findOneMock = jest.fn();
+
+        AppDataSource.getRepository = jest.fn().mockReturnValue({
+            findOne: findOneMock
+        });
+    });
+
+    test("EXPECT the feed to be looked up by feed id scoped to the guild", async () => {
+        const feed = new RssFeed("guild-id", "https://example.com/feed.xml", "c");
+        findOneMock.mockResolvedValue(feed);
+
+        const result = await RssFeed.FetchByFeedId("ABCDE", "guild-id");
+
+        expect(findOneMock).toHaveBeenCalledWith({ where: { FeedId: "ABCDE", GuildId: "guild-id" } });
+        expect(result).toBe(feed);
+    });
+
+    test("EXPECT null when the feed belongs to another guild or does not exist", async () => {
+        findOneMock.mockResolvedValue(null);
+
+        const result = await RssFeed.FetchByFeedId("ABCDE", "other-guild");
+
+        expect(result).toBeNull();
+    });
+});

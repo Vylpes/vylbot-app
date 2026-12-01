@@ -221,4 +221,115 @@ describe("RssTimer", () => {
             expect.stringContaining("not found or not sendable"),
         );
     });
+
+    test("EXPECT no feeds to be fetched when none are enabled", async () => {
+        fetchAllEnabled.mockResolvedValue([]);
+
+        await RssTimer();
+
+        expect(fetchFeedWithRetry).not.toHaveBeenCalled();
+        expect(consoleLog).toHaveBeenCalledWith(expect.stringContaining("processing 0 enabled feed"));
+    });
+
+    test("EXPECT a failing feed not to stop other feeds from being processed", async () => {
+        const failing = createFeed({ FeedId: "FAIL1", FeedUrl: "https://bad.example/feed.xml" });
+        const healthy = createFeed({ FeedId: "OKAY1" });
+        fetchAllEnabled.mockResolvedValue([ failing, healthy ]);
+        fetchFeedWithRetry.mockImplementation(async (url: string) => {
+            if (url === "https://bad.example/feed.xml") {
+                throw new Error("Status code 500");
+            }
+
+            return { title: "Example Feed", items: [] };
+        });
+
+        await RssTimer();
+
+        expect(fetchFeedWithRetry).toHaveBeenCalledTimes(2);
+        expect(failing.FailedAttempts).toBe(1);
+        expect(healthy.FailedAttempts).toBe(0);
+        // 1 error embed for the failing feed + 2 items for the healthy feed
+        expect(send).toHaveBeenCalledTimes(3);
+        expect(send.mock.calls[0][0].embeds[0].data.title).toBe("RSS Feed Error");
+    });
+
+    test("EXPECT items without a guid or link to be posted without updating lastFetchedItemGuid", async () => {
+        const feed = createFeed();
+        fetchAllEnabled.mockResolvedValue([ feed ]);
+        getNewItems.mockReturnValue([ { title: "No identity" } ]);
+
+        await RssTimer();
+
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(save).not.toHaveBeenCalled();
+        expect(feed.LastFetchedItemGuid).toBe("guid-old");
+    });
+
+    test("EXPECT a send failure mid-batch to keep lastFetchedItemGuid at the last posted item", async () => {
+        const feed = createFeed();
+        fetchAllEnabled.mockResolvedValue([ feed ]);
+        send
+            .mockResolvedValueOnce(undefined)
+            .mockRejectedValueOnce(new Error("Missing Permissions"))
+            .mockResolvedValue(undefined);
+
+        await RssTimer();
+
+        expect(feed.LastFetchedItemGuid).toBe("guid-1");
+        expect(feed.FailedAttempts).toBe(1);
+        expect(consoleError).toHaveBeenCalledWith(
+            expect.stringContaining("Missing Permissions"),
+            expect.any(Error),
+        );
+    });
+
+    describe("GIVEN a failure cannot be reported", () => {
+        beforeEach(() => {
+            fetchFeedWithRetry.mockRejectedValue(new Error("Status code 500"));
+        });
+
+        test("EXPECT a failure to persist failure state to be logged and the error embed still sent", async () => {
+            save.mockRejectedValue(new Error("DB down"));
+
+            await RssTimer();
+
+            expect(consoleError).toHaveBeenCalledWith(
+                expect.stringContaining("failed to persist failure state"),
+                expect.any(Error),
+            );
+            expect(send).toHaveBeenCalledTimes(1);
+        });
+
+        test("EXPECT no error embed when the channel cannot be resolved", async () => {
+            resolveSendable.mockResolvedValue(null);
+
+            await RssTimer();
+
+            expect(send).not.toHaveBeenCalled();
+            expect(save).toHaveBeenCalled();
+        });
+
+        test("EXPECT a failure to send the error embed to be logged and swallowed", async () => {
+            send.mockRejectedValue(new Error("Missing Access"));
+
+            await expect(RssTimer()).resolves.toBeUndefined();
+
+            expect(consoleError).toHaveBeenCalledWith(
+                expect.stringContaining("failed to send error embed"),
+                expect.any(Error),
+            );
+        });
+
+        test("EXPECT a non-Error failure to be reported as a string", async () => {
+            fetchFeedWithRetry.mockRejectedValue("boom");
+
+            await RssTimer();
+
+            expect(send.mock.calls[0][0].embeds[0].data.fields).toEqual(
+                expect.arrayContaining([
+                    expect.objectContaining({ name: "Error", value: "boom" }),
+                ]),
+            );
+        });
+    });
 });

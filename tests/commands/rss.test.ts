@@ -703,4 +703,69 @@ describe("execute", () => {
             });
         });
     });
+
+    describe("disable/enable validation and persistence failures", () => {
+        test.each([
+            [ "disable" ],
+            [ "enable" ],
+        ])("EXPECT /rss %s with a missing id to be rejected", async (subcommand) => {
+            const rss = new Rss();
+            const interaction = createInteraction({ subcommand, id: "  " });
+
+            await rss.execute(interaction);
+
+            expect(interaction.reply).toHaveBeenCalledWith("Fields are required.");
+            expect(fetchByFeedId).not.toHaveBeenCalled();
+        });
+
+        test.each([
+            [ "disable", false, "Failed to disable the RSS feed subscription." ],
+            [ "enable", true, "Failed to enable the RSS feed subscription." ],
+        ])("EXPECT /rss %s to report a save error", async (subcommand, disabled, message) => {
+            const subscription = new RssFeed(guildId, feedUrl, channelId);
+            subscription.FeedId = feedId;
+            subscription.Disabled = disabled;
+            fetchByFeedId.mockResolvedValue(subscription);
+            save.mockRejectedValue(new Error("DB down"));
+
+            const rss = new Rss();
+            const interaction = createInteraction({ subcommand });
+
+            await rss.execute(interaction);
+
+            expect(interaction.reply).toHaveBeenCalledWith(message);
+        });
+    });
+
+    describe("list when the repository returns null", () => {
+        test("EXPECT the empty-state reply", async () => {
+            fetchAllByGuildId.mockResolvedValue(null);
+
+            const rss = new Rss();
+            const interaction = createInteraction({ subcommand: "list" });
+
+            await rss.execute(interaction);
+
+            expect(interaction.reply).toHaveBeenCalledWith("No RSS feeds are configured for this server.");
+        });
+    });
+
+    describe("test with a non-Error failure", () => {
+        test("EXPECT a fallback error message in the failure embed", async () => {
+            fetchFeed.mockRejectedValue("boom");
+            jest.spyOn(console, "error").mockImplementation(() => undefined);
+
+            const rss = new Rss();
+            const interaction = createInteraction({ subcommand: "test" });
+
+            await rss.execute(interaction);
+
+            const payload = (interaction.editReply as jest.Mock).mock.calls[0][0];
+            expect(payload.embeds[0].toJSON().fields).toEqual(
+                expect.arrayContaining([
+                    { name: "Error", value: "Failed to fetch or parse RSS feed." },
+                ]),
+            );
+        });
+    });
 });

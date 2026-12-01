@@ -136,4 +136,21 @@ describe("rss list button", () => {
             expect(interaction.update).not.toHaveBeenCalled();
         });
     });
+
+    describe("GIVEN an invalid page token", () => {
+        test.each([
+            [ "rss list -1" ],
+            [ "rss list abc" ],
+            [ "rss list 1.5" ],
+        ])("EXPECT '%s' to be rejected with an ephemeral error", async (customId) => {
+            const interaction = createInteraction({ customId });
+            await new Rss().execute(interaction);
+
+            expect(interaction.reply).toHaveBeenCalledWith({
+                content: "Invalid page.",
+                ephemeral: true,
+            });
+            expect(fetchAllByGuildId).not.toHaveBeenCalled();
+        });
+    });
 });
