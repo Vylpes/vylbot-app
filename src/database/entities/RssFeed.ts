@@ -22,13 +22,13 @@ export default class RssFeed extends BaseEntity {
     @Column()
     FeedId: string;
 
-    @Column()
+    @Column({ length: 2048 })
     FeedUrl: string;
 
     @Column()
     ChannelId: string;
 
-    @Column({ nullable: true })
+    @Column({ nullable: true, length: 2048 })
     LastFetchedItemGuid?: string;
 
     @Column({ type: "int", default: 0 })
@@ -36,6 +36,22 @@ export default class RssFeed extends BaseEntity {
 
     @Column({ type: "boolean", default: false })
     Disabled: boolean;
+
+    /**
+     * Generates a FeedId that is not already used within the guild.
+     */
+    public static async GenerateUniqueFeedId(guildId: string, maxAttempts: number = 10): Promise<string> {
+        for (let attempt = 0; attempt < maxAttempts; attempt++) {
+            const feedId = StringTools.RandomString(5).toUpperCase();
+            const existing = await RssFeed.FetchByFeedId(feedId, guildId);
+
+            if (!existing) {
+                return feedId;
+            }
+        }
+
+        throw new Error("Unable to generate a unique feed ID");
+    }
 
     public static async FetchAllByGuildId(guildId: string): Promise<RssFeed[] | null> {
         const repository = AppDataSource.getRepository(RssFeed);

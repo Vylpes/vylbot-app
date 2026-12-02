@@ -28,11 +28,12 @@ Feed IDs are 5-character codes such as `K3F9Q`, and they are not case-sensitive.
 ## How it works
 
 - **Polling:** every enabled feed is checked every **15 minutes**.
-- **No backlog on subscribe:** when a feed is added, the bot records the newest item it has. Only items published after that are posted, so subscribing doesn't flood the channel with old posts.
+- **No backlog on subscribe:** when a feed is added, the bot records the newest item it has. Only items published after that are posted, so subscribing doesn't flood the channel with old posts. If the feed is empty when added, the first check that finds items records the newest one without posting it, and items after that are posted as normal.
 - **Posting order:** new items are posted oldest-first, as one embed per item. Each embed has the item title (linked), the feed title, a snippet of up to 4000 characters and the publish date.
-- **Item identity:** items are tracked by `<guid>`, or by `<link>` when there is no guid.
+- **Item identity:** items are tracked by `<guid>`, or by `<link>` when there is no guid, or by title and publish date when there is neither.
 - **Rotated feeds:** if the last-seen item has dropped out of the feed, which happens with busy feeds that keep only a few items, at most the **10** newest items are posted. This prevents a flood.
 - **Duplicates:** the same URL can't be added twice to the same channel. It can be added to different channels.
+- **Overlapping checks:** if a check is still running when the next one is due (for example, many slow feeds), the next one is skipped, so items are never posted twice.
 
 ## Errors and auto-disable
 
@@ -40,7 +41,8 @@ Feed IDs are 5-character codes such as `K3F9Q`, and they are not case-sensitive.
 - On a failure, the bot posts an **RSS Feed Error** embed to the feed's channel. The embed shows the feed ID, the URL, the error and the failure count (for example `2/5`).
 - After **5 consecutive failures** the feed is **automatically disabled**, and the error embed says so. Fix the problem (check it with `/rss test`), then run `/rss enable id:<id>`.
 - A successful check resets the failure count to 0.
-- Only `http://` and `https://` URLs are accepted.
+- Only `http://` and `https://` URLs of up to **2048** characters are accepted.
+- Feeds on private or internal addresses (localhost, `10.x`, `172.16–31.x`, `192.168.x`, link-local `169.254.x`, IPv6 loopback/unique-local/link-local, and so on) are refused. This also applies to hostnames that resolve to such addresses and to redirects.
 
 ## Example configurations
 
@@ -74,6 +76,7 @@ A typical workflow:
 | Symptom | Likely cause |
 |---------|--------------|
 | `Invalid RSS feed URL` | The URL isn't `http(s)://`, or it is malformed. |
+| `RSS feed URL points to a private or internal address` | The feed is hosted on a LAN, loopback or other internal address, which the bot doesn't fetch from. |
 | `Failed to fetch or parse RSS feed: Status code 404` (or 403, 500, …) | The URL is wrong, or the site is blocking or failing the request. |
 | `Failed to fetch or parse RSS feed: …` mentioning XML or a non-feed error | The URL is a web page, not a feed. Look for the site's RSS/Atom link. |
 | Feed added but nothing posts | No new items have been published since it was added. Checks run every 15 minutes. |
@@ -89,8 +92,9 @@ A typical workflow:
 | Fetching, parsing, new-item detection, embeds | `src/helpers/RssFeedHelper.ts` |
 | 15-minute poller | `src/timers/RssTimer.ts`, registered in `src/client/client.ts` |
 | Entity / table `rss_feed` | `src/database/entities/RssFeed.ts` |
+| Migrations | `src/database/migrations/3.4.0/`, SQL in `database/3.4.0/` |
 
-Tunables are exported from `RssFeedHelper.ts`: `RSS_LIST_PAGE_SIZE` (5), `RSS_FETCH_RETRY_COUNT` (1) and `RSS_MAX_FAILED_ATTEMPTS` (5). The fetch timeout (10s) and the rotated-feed cap (10) are module constants there.
+Tunables are exported from `RssFeedHelper.ts`: `RSS_LIST_PAGE_SIZE` (5), `RSS_FETCH_RETRY_COUNT` (1) and `RSS_MAX_FAILED_ATTEMPTS` (5) and `RSS_MAX_URL_LENGTH` (2048). The fetch timeout (10s) and the rotated-feed cap (10) are module constants there.
 
 The bot logs RSS activity to the console with an `RSS:` prefix. This includes each run, fetches, retries, posts, failure counts and manual enable/disable.
 

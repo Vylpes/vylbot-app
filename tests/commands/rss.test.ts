@@ -325,6 +325,50 @@ describe("execute", () => {
             });
         });
 
+        describe("GIVEN the URL is longer than the maximum length", () => {
+            test("EXPECT a clear length error and no fetch", async () => {
+                const rss = new Rss();
+                const interaction = createInteraction({ url: `https://example.com/${"a".repeat(2048)}` });
+
+                await rss.execute(interaction);
+
+                expect(interaction.reply).toHaveBeenCalledWith("RSS feed URLs must be 2048 characters or fewer.");
+                expect(fetchFeed).not.toHaveBeenCalled();
+                expect(save).not.toHaveBeenCalled();
+            });
+        });
+
+        describe("GIVEN the generated feed ID is already used in the guild", () => {
+            test("EXPECT a new ID to be generated until it is unique", async () => {
+                fetchByFeedId
+                    .mockResolvedValueOnce(new RssFeed(guildId, feedUrl, channelId))
+                    .mockResolvedValueOnce(null);
+
+                const rss = new Rss();
+                const interaction = createInteraction();
+
+                await rss.execute(interaction);
+
+                expect(fetchByFeedId).toHaveBeenCalledTimes(2);
+                expect(fetchByFeedId).toHaveBeenCalledWith(expect.any(String), guildId);
+
+                const saved = save.mock.calls[0][1] as RssFeed;
+                expect(saved.FeedId).toBe(fetchByFeedId.mock.calls[1][0]);
+            });
+
+            test("EXPECT a save error when no unique ID can be generated", async () => {
+                fetchByFeedId.mockResolvedValue(new RssFeed(guildId, feedUrl, channelId));
+
+                const rss = new Rss();
+                const interaction = createInteraction();
+
+                await rss.execute(interaction);
+
+                expect(interaction.editReply).toHaveBeenCalledWith("Failed to save the RSS feed subscription.");
+                expect(save).not.toHaveBeenCalled();
+            });
+        });
+
         describe("GIVEN a valid new feed", () => {
             test("EXPECT the subscription to be saved and a confirmation embed sent", async () => {
                 const rss = new Rss();
@@ -532,6 +576,21 @@ describe("execute", () => {
                 await rss.execute(interaction);
 
                 expect(interaction.reply).toHaveBeenCalledWith("Fields are required.");
+                expect(fetchFeed).not.toHaveBeenCalled();
+            });
+        });
+
+        describe("GIVEN the URL is longer than the maximum length", () => {
+            test("EXPECT a clear length error and no fetch", async () => {
+                const rss = new Rss();
+                const interaction = createInteraction({
+                    subcommand: "test",
+                    url: `https://example.com/${"a".repeat(2048)}`,
+                });
+
+                await rss.execute(interaction);
+
+                expect(interaction.reply).toHaveBeenCalledWith("RSS feed URLs must be 2048 characters or fewer.");
                 expect(fetchFeed).not.toHaveBeenCalled();
             });
         });

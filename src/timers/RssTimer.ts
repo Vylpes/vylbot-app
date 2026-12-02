@@ -3,25 +3,42 @@ import { CoreClient } from "../client/client";
 import EmbedColours from "../constants/EmbedColours";
 import RssFeed from "../database/entities/RssFeed";
 import ChannelHelper from "../helpers/ChannelHelper";
-import RssFeedHelper, { RSS_MAX_FAILED_ATTEMPTS } from "../helpers/RssFeedHelper";
+import RssFeedHelper, { RssFeed as ParsedFeed, RSS_MAX_FAILED_ATTEMPTS } from "../helpers/RssFeedHelper";
+
+let isRunning = false;
 
 export default async function RssTimer() {
-    const client = CoreClient.baseClient;
-    const feeds = await RssFeed.FetchAllEnabled();
+    // TimerHelper does not await onTick, so a slow run could overlap with the next
+    // tick and post the same items twice. Skip the tick if a run is still in progress.
+    if (isRunning) {
+        console.log("RSS: previous run still in progress, skipping this tick");
+        return;
+    }
 
-    console.log(`RSS: processing ${feeds.length} enabled feed(s)`);
+    isRunning = true;
 
-    for (const feed of feeds) {
-        try {
-            await processFeed(client, feed);
-        } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
-            console.error(
-                `RSS feed ${feed.FeedId} (${feed.FeedUrl}) failed: ${message}`,
-                error,
-            );
-            await recordFeedFailure(client, feed, message);
+    try {
+        const client = CoreClient.baseClient;
+        const feeds = await RssFeed.FetchAllEnabled();
+
+        console.log(`RSS: processing ${feeds.length} enabled feed(s)`);
+
+        for (const feed of feeds) {
+            try {
+                await processFeed(client, feed);
+            } catch (error) {
+                const message = error instanceof Error ? error.message : String(error);
+                console.error(
+                    `RSS feed ${feed.FeedId} (${feed.FeedUrl}) failed: ${message}`,
+                    error,
+                );
+                await recordFeedFailure(client, feed, message);
+            }
         }
+    } catch (error) {
+        console.error("RSS: timer run failed", error);
+    } finally {
+        isRunning = false;
     }
 }
 
@@ -29,6 +46,12 @@ async function processFeed(client: Client, feed: RssFeed): Promise<void> {
     console.log(`RSS: fetching feed ${feed.FeedId} (${feed.FeedUrl})`);
 
     const parsed = await RssFeedHelper.FetchFeedWithRetry(feed.FeedUrl);
+
+    if (!feed.LastFetchedItemGuid) {
+        await baselineFeed(feed, parsed);
+        return;
+    }
+
     const newItems = RssFeedHelper.GetNewItems(parsed, feed.LastFetchedItemGuid);
 
     if (feed.FailedAttempts > 0) {
@@ -62,6 +85,31 @@ async function processFeed(client: Client, feed: RssFeed): Promise<void> {
             feed.LastFetchedItemGuid = guid;
             await feed.Save(RssFeed, feed);
         }
+    }
+}
+
+/**
+ * A feed with no tracked item (e.g. empty when subscribed) has nothing to compare
+ * against. Record the newest item without posting it so later items get posted.
+ */
+async function baselineFeed(feed: RssFeed, parsed: ParsedFeed): Promise<void> {
+    const newestGuid = parsed.items
+        .map(item => RssFeedHelper.GetItemGuid(item))
+        .find((guid): guid is string => !!guid);
+
+    let changed = feed.FailedAttempts > 0;
+    feed.FailedAttempts = 0;
+
+    if (newestGuid) {
+        feed.LastFetchedItemGuid = newestGuid;
+        changed = true;
+        console.log(`RSS: feed ${feed.FeedId} baselined at ${newestGuid}`);
+    } else {
+        console.log(`RSS: feed ${feed.FeedId} has no identifiable items yet`);
+    }
+
+    if (changed) {
+        await feed.Save(RssFeed, feed);
     }
 }
 

@@ -1,5 +1,5 @@
 import { MigrationInterface, QueryRunner } from "typeorm";
-import MigrationHelper from "../../helpers/MigrationHelper";
+import MigrationHelper from "../../../helpers/MigrationHelper";
 
 export class AddRssFeedFailureTracking1794049500000 implements MigrationInterface {
 

@@ -1,7 +1,7 @@
 import { ChannelType, ChatInputCommandInteraction, EmbedBuilder, PermissionFlagsBits, SlashCommandBuilder } from "discord.js";
 import EmbedColours from "../constants/EmbedColours";
 import RssFeed from "../database/entities/RssFeed";
-import RssFeedHelper, { RssFeed as ParsedFeed } from "../helpers/RssFeedHelper";
+import RssFeedHelper, { RssFeed as ParsedFeed, RSS_MAX_URL_LENGTH } from "../helpers/RssFeedHelper";
 import { Command } from "../type/command";
 
 export default class Rss extends Command {
@@ -114,6 +114,11 @@ export default class Rss extends Command {
             return;
         }
 
+        if (url.length > RSS_MAX_URL_LENGTH) {
+            await interaction.reply(`RSS feed URLs must be ${RSS_MAX_URL_LENGTH} characters or fewer.`);
+            return;
+        }
+
         const existing = await RssFeed.FetchByUrlAndChannel(interaction.guildId, url, channel.id);
 
         if (existing) {
@@ -134,6 +139,14 @@ export default class Rss extends Command {
         }
 
         const subscription = new RssFeed(interaction.guildId, url, channel.id);
+
+        try {
+            subscription.FeedId = await RssFeed.GenerateUniqueFeedId(interaction.guildId);
+        } catch {
+            await interaction.editReply("Failed to save the RSS feed subscription.");
+            return;
+        }
+
         const latestItem = feed.items[0];
 
         if (latestItem) {
@@ -242,6 +255,11 @@ export default class Rss extends Command {
 
         if (!url) {
             await interaction.reply("Fields are required.");
+            return;
+        }
+
+        if (url.length > RSS_MAX_URL_LENGTH) {
+            await interaction.reply(`RSS feed URLs must be ${RSS_MAX_URL_LENGTH} characters or fewer.`);
             return;
         }
 

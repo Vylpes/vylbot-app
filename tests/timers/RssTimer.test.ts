@@ -256,13 +256,113 @@ describe("RssTimer", () => {
     test("EXPECT items without a guid or link to be posted without updating lastFetchedItemGuid", async () => {
         const feed = createFeed();
         fetchAllEnabled.mockResolvedValue([ feed ]);
-        getNewItems.mockReturnValue([ { title: "No identity" } ]);
+        getNewItems.mockReturnValue([ { contentSnippet: "No identity" } ]);
 
         await RssTimer();
 
         expect(send).toHaveBeenCalledTimes(1);
         expect(save).not.toHaveBeenCalled();
         expect(feed.LastFetchedItemGuid).toBe("guid-old");
+    });
+
+    describe("GIVEN a feed with no LastFetchedItemGuid (e.g. empty when subscribed)", () => {
+        test("EXPECT the newest item to be recorded as the baseline without posting", async () => {
+            const feed = createFeed({ LastFetchedItemGuid: undefined });
+            fetchAllEnabled.mockResolvedValue([ feed ]);
+            fetchFeedWithRetry.mockResolvedValue({
+                title: "Example Feed",
+                items: [
+                    { title: "Newest", guid: "guid-new" },
+                    { title: "Older", guid: "guid-older" },
+                ],
+            });
+
+            await RssTimer();
+
+            expect(getNewItems).not.toHaveBeenCalled();
+            expect(send).not.toHaveBeenCalled();
+            expect(feed.LastFetchedItemGuid).toBe("guid-new");
+            expect(save).toHaveBeenCalledTimes(1);
+        });
+
+        test("EXPECT later items to be posted once the feed has been baselined", async () => {
+            const feed = createFeed({ LastFetchedItemGuid: undefined });
+            fetchAllEnabled.mockResolvedValue([ feed ]);
+            getNewItems.mockRestore();
+            fetchFeedWithRetry.mockResolvedValueOnce({ title: "Example Feed", items: [] });
+
+            await RssTimer();
+
+            expect(send).not.toHaveBeenCalled();
+            expect(feed.LastFetchedItemGuid).toBeUndefined();
+
+            fetchFeedWithRetry.mockResolvedValueOnce({
+                title: "Example Feed",
+                items: [ { title: "First post", guid: "guid-first" } ],
+            });
+
+            await RssTimer();
+
+            expect(send).not.toHaveBeenCalled();
+            expect(feed.LastFetchedItemGuid).toBe("guid-first");
+
+            fetchFeedWithRetry.mockResolvedValueOnce({
+                title: "Example Feed",
+                items: [
+                    { title: "Second post", guid: "guid-second" },
+                    { title: "First post", guid: "guid-first" },
+                ],
+            });
+
+            await RssTimer();
+
+            expect(send).toHaveBeenCalledTimes(1);
+            expect(send.mock.calls[0][0].embeds[0].data.title).toBe("Second post");
+            expect(feed.LastFetchedItemGuid).toBe("guid-second");
+        });
+
+        test("EXPECT the failure counter to be reset when baselining a previously failing feed", async () => {
+            const feed = createFeed({ LastFetchedItemGuid: undefined, FailedAttempts: 2 });
+            fetchAllEnabled.mockResolvedValue([ feed ]);
+
+            await RssTimer();
+
+            expect(feed.FailedAttempts).toBe(0);
+            expect(save).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    describe("GIVEN the previous run is still in progress", () => {
+        test("EXPECT the overlapping tick to be skipped", async () => {
+            let release: (value: RssFeed[]) => void = () => undefined;
+            fetchAllEnabled.mockReturnValueOnce(new Promise<RssFeed[]>(resolve => { release = resolve; }));
+
+            const first = RssTimer();
+            await RssTimer();
+
+            expect(fetchAllEnabled).toHaveBeenCalledTimes(1);
+            expect(consoleLog).toHaveBeenCalledWith(expect.stringContaining("still in progress"));
+
+            release([]);
+            await first;
+
+            await RssTimer();
+            expect(fetchAllEnabled).toHaveBeenCalledTimes(2);
+        });
+    });
+
+    describe("GIVEN fetching enabled feeds from the database fails", () => {
+        test("EXPECT the error to be logged rather than thrown", async () => {
+            const error = new Error("DB down");
+            fetchAllEnabled.mockRejectedValue(error);
+
+            await expect(RssTimer()).resolves.toBeUndefined();
+            expect(consoleError).toHaveBeenCalledWith("RSS: timer run failed", error);
+
+            fetchAllEnabled.mockResolvedValue([]);
+            await RssTimer();
+            expect(fetchAllEnabled).toHaveBeenCalledTimes(2);
+        });
     });
 
     test("EXPECT a send failure mid-batch to keep lastFetchedItemGuid at the last posted item", async () => {

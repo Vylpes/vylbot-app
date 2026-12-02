@@ -1,4 +1,6 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from "discord.js";
+import dns, { LookupAddress } from "dns";
+import { BlockList, isIP } from "net";
 import Parser from "rss-parser";
 import EmbedColours from "../constants/EmbedColours";
 import RssFeedEntity from "../database/entities/RssFeed";
@@ -11,6 +13,29 @@ const DEFAULT_ROTATED_LAST_GUID_CAP = 10;
 export const RSS_LIST_PAGE_SIZE = 5;
 export const RSS_FETCH_RETRY_COUNT = 1;
 export const RSS_MAX_FAILED_ATTEMPTS = 5;
+export const RSS_MAX_URL_LENGTH = 2048;
+
+const blockedAddresses = new BlockList();
+
+// IPv4 private, loopback, link-local, CGNAT, benchmarking, multicast and reserved ranges
+blockedAddresses.addSubnet("0.0.0.0", 8, "ipv4");
+blockedAddresses.addSubnet("10.0.0.0", 8, "ipv4");
+blockedAddresses.addSubnet("100.64.0.0", 10, "ipv4");
+blockedAddresses.addSubnet("127.0.0.0", 8, "ipv4");
+blockedAddresses.addSubnet("169.254.0.0", 16, "ipv4");
+blockedAddresses.addSubnet("172.16.0.0", 12, "ipv4");
+blockedAddresses.addSubnet("192.0.0.0", 24, "ipv4");
+blockedAddresses.addSubnet("192.168.0.0", 16, "ipv4");
+blockedAddresses.addSubnet("198.18.0.0", 15, "ipv4");
+blockedAddresses.addSubnet("224.0.0.0", 4, "ipv4");
+blockedAddresses.addSubnet("240.0.0.0", 4, "ipv4");
+
+// IPv6 unspecified, loopback, unique-local, link-local and multicast ranges
+blockedAddresses.addAddress("::", "ipv6");
+blockedAddresses.addAddress("::1", "ipv6");
+blockedAddresses.addSubnet("fc00::", 7, "ipv6");
+blockedAddresses.addSubnet("fe80::", 10, "ipv6");
+blockedAddresses.addSubnet("ff00::", 8, "ipv6");
 
 export default class RssFeedHelper {
     public static async FetchFeed(url: string): Promise<RssFeed> {
@@ -18,8 +43,29 @@ export default class RssFeedHelper {
             throw new Error("Invalid RSS feed URL");
         }
 
+        if (!RssFeedHelper.IsAllowedHost(url)) {
+            throw new Error("RSS feed URL points to a private or internal address");
+        }
+
         try {
-            const parser = new Parser({ timeout: DEFAULT_FETCH_TIMEOUT_MS });
+            const parser = new Parser({
+                timeout: DEFAULT_FETCH_TIMEOUT_MS,
+                // Every hop (including redirects) resolves through the guarded lookup,
+                // so hostnames pointing at internal addresses are refused at connect time.
+                requestOptions: { lookup: RssFeedHelper.PublicOnlyLookup },
+            });
+
+            // rss-parser follows redirects by calling this.parseURL, so wrapping it lets
+            // us reject redirects to IP-literal internal hosts (which skip DNS lookup).
+            const parseURL = parser.parseURL.bind(parser);
+            parser.parseURL = ((target: string, ...rest: unknown[]) => {
+                if (!RssFeedHelper.IsAllowedHost(target)) {
+                    return Promise.reject(new Error("RSS feed URL points to a private or internal address"));
+                }
+
+                return (parseURL as (...args: unknown[]) => Promise<RssFeed>)(target, ...rest);
+            }) as typeof parser.parseURL;
+
             return await parser.parseURL(url);
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
@@ -163,8 +209,107 @@ export default class RssFeedHelper {
         return { embed, row };
     }
 
+    /**
+     * Identity used to track the last posted item: guid, then link, then
+     * title + date as a fallback for feeds that provide neither.
+     */
     public static GetItemGuid(item: RssFeedItem): string | undefined {
-        return item.guid || item.link;
+        if (item.guid || item.link) {
+            return item.guid || item.link;
+        }
+
+        if (item.title) {
+            const date = item.isoDate || item.pubDate;
+            return date ? `${item.title}|${date}` : item.title;
+        }
+
+        return undefined;
+    }
+
+    /**
+     * Returns false when the given IP address is private, loopback, link-local
+     * or otherwise not publicly routable.
+     */
+    public static IsPublicAddress(address: string): boolean {
+        const family = isIP(address);
+
+        if (family === 4) {
+            return !blockedAddresses.check(address, "ipv4");
+        }
+
+        if (family === 6) {
+            const mapped = address.toLowerCase().match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+
+            if (mapped) {
+                return RssFeedHelper.IsPublicAddress(mapped[1]);
+            }
+
+            return !blockedAddresses.check(address, "ipv6");
+        }
+
+        return false;
+    }
+
+    /**
+     * Rejects URLs whose host is an internal IP literal or a well-known local hostname.
+     * Hostnames are otherwise checked at connection time by PublicOnlyLookup.
+     */
+    public static IsAllowedHost(url: string): boolean {
+        let hostname: string;
+
+        try {
+            hostname = new URL(url).hostname.toLowerCase();
+        } catch {
+            return false;
+        }
+
+        if (hostname.startsWith("[") && hostname.endsWith("]")) {
+            hostname = hostname.slice(1, -1);
+        }
+
+        if (hostname === "localhost" || hostname.endsWith(".localhost")) {
+            return false;
+        }
+
+        if (isIP(hostname)) {
+            return RssFeedHelper.IsPublicAddress(hostname);
+        }
+
+        return true;
+    }
+
+    /**
+     * A drop-in replacement for dns.lookup that fails when a hostname resolves
+     * to a private or internal address.
+     */
+    public static PublicOnlyLookup(
+        hostname: string,
+        options: dns.LookupOptions,
+        callback: (err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void,
+    ): void {
+        dns.lookup(hostname, { ...options, all: true }, (err, addresses: LookupAddress[]) => {
+            if (err) {
+                callback(err, options.all ? [] : "");
+                return;
+            }
+
+            const blocked = addresses.find(entry => !RssFeedHelper.IsPublicAddress(entry.address));
+
+            if (blocked || addresses.length === 0) {
+                const error: NodeJS.ErrnoException = new Error(
+                    `RSS feed host ${hostname} resolves to a private or internal address`,
+                );
+                error.code = "EADDRNOTAVAIL";
+                callback(error, options.all ? [] : "");
+                return;
+            }
+
+            if (options.all) {
+                callback(null, addresses);
+            } else {
+                callback(null, addresses[0].address, addresses[0].family);
+            }
+        });
     }
 
     private static IsValidUrl(url: string): boolean {
@@ -174,7 +319,8 @@ export default class RssFeedHelper {
 
         try {
             const parsed = new URL(url);
-            return parsed.protocol === "http:" || parsed.protocol === "https:";
+            return (parsed.protocol === "http:" || parsed.protocol === "https:")
+                && url.length <= RSS_MAX_URL_LENGTH;
         } catch {
             return false;
         }

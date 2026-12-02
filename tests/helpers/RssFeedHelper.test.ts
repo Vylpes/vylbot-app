@@ -1,3 +1,4 @@
+import dns from "dns";
 import Parser from "rss-parser";
 import RssFeedHelper, { RssFeed, RssFeedItem } from "../../src/helpers/RssFeedHelper";
 
@@ -35,8 +36,11 @@ describe("FetchFeed", () => {
             result = await RssFeedHelper.FetchFeed(feedUrl);
         });
 
-        test("EXPECT parser to be created with a 10 second timeout", () => {
-            expect(MockParser).toHaveBeenCalledWith({ timeout: 10_000 });
+        test("EXPECT parser to be created with a 10 second timeout and guarded lookup", () => {
+            expect(MockParser).toHaveBeenCalledWith({
+                timeout: 10_000,
+                requestOptions: { lookup: RssFeedHelper.PublicOnlyLookup },
+            });
         });
 
         test("EXPECT parseURL to be called with the URL", () => {
@@ -76,7 +80,128 @@ describe("FetchFeed", () => {
 
             await expect(RssFeedHelper.FetchFeed("https://example.com/slow.xml"))
                 .rejects.toThrow("Failed to fetch or parse RSS feed: Request timed out after 10000ms");
-            expect(MockParser).toHaveBeenCalledWith({ timeout: 10_000 });
+            expect(MockParser).toHaveBeenCalledWith(expect.objectContaining({ timeout: 10_000 }));
+        });
+    });
+
+    describe("GIVEN a URL pointing at an internal address", () => {
+        test.each([
+            ["http://localhost/feed.xml"],
+            ["http://127.0.0.1/feed.xml"],
+            ["http://10.0.0.5/feed.xml"],
+            ["http://172.16.1.1/feed.xml"],
+            ["http://192.168.1.4:222/feed.xml"],
+            ["http://169.254.169.254/latest/meta-data"],
+            ["http://[::1]/feed.xml"],
+            ["http://[fe80::1]/feed.xml"],
+            ["http://[::ffff:127.0.0.1]/feed.xml"],
+        ])("EXPECT FetchFeed('%s') to be rejected without fetching", async (url) => {
+            await expect(RssFeedHelper.FetchFeed(url)).rejects.toThrow("private or internal address");
+            expect(parseURLMock).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("GIVEN the feed redirects to an internal address", () => {
+        test("EXPECT the redirect to be rejected", async () => {
+            // Simulate rss-parser following a redirect by calling this.parseURL again
+            let instance: { parseURL: (url: string) => Promise<RssFeed> };
+            const originalParseURL = jest.fn(() => instance.parseURL("http://127.0.0.1/admin"));
+            MockParser.mockImplementation(() => {
+                instance = { parseURL: originalParseURL };
+                return instance as unknown as Parser;
+            });
+
+            await expect(RssFeedHelper.FetchFeed("https://example.com/feed.xml"))
+                .rejects.toThrow("private or internal address");
+        });
+    });
+
+    describe("GIVEN a URL longer than the maximum length", () => {
+        test("EXPECT the URL to be rejected as invalid", async () => {
+            const url = `https://example.com/${"a".repeat(2048)}`;
+
+            await expect(RssFeedHelper.FetchFeed(url)).rejects.toThrow("Invalid RSS feed URL");
+            expect(parseURLMock).not.toHaveBeenCalled();
+        });
+    });
+});
+
+describe("IsPublicAddress", () => {
+    test.each([
+        ["8.8.8.8", true],
+        ["93.184.216.34", true],
+        ["2606:4700::1111", true],
+        ["127.0.0.1", false],
+        ["10.1.2.3", false],
+        ["100.64.0.1", false],
+        ["172.31.255.255", false],
+        ["192.168.0.1", false],
+        ["169.254.169.254", false],
+        ["0.0.0.0", false],
+        ["224.0.0.1", false],
+        ["::", false],
+        ["::1", false],
+        ["fd00::1", false],
+        ["fe80::1", false],
+        ["::ffff:10.0.0.1", false],
+        ["::ffff:8.8.8.8", true],
+        ["not-an-ip", false],
+    ])("EXPECT IsPublicAddress('%s') to be %s", (address, expected) => {
+        expect(RssFeedHelper.IsPublicAddress(address)).toBe(expected);
+    });
+});
+
+describe("PublicOnlyLookup", () => {
+    afterEach(() => {
+        jest.restoreAllMocks();
+    });
+
+    function mockLookup(addresses: Array<{ address: string, family: number }>) {
+        jest.spyOn(dns, "lookup").mockImplementation(((_host: string, _opts: unknown, cb: (err: null, a: unknown) => void) => {
+            cb(null, addresses);
+        }) as unknown as typeof dns.lookup);
+    }
+
+    test("EXPECT a public address to be passed through", (done) => {
+        mockLookup([ { address: "93.184.216.34", family: 4 } ]);
+
+        RssFeedHelper.PublicOnlyLookup("example.com", {}, (err, address, family) => {
+            expect(err).toBeNull();
+            expect(address).toBe("93.184.216.34");
+            expect(family).toBe(4);
+            done();
+        });
+    });
+
+    test("EXPECT all addresses to be returned when requested", (done) => {
+        const addresses = [ { address: "93.184.216.34", family: 4 } ];
+        mockLookup(addresses);
+
+        RssFeedHelper.PublicOnlyLookup("example.com", { all: true }, (err, address) => {
+            expect(err).toBeNull();
+            expect(address).toEqual(addresses);
+            done();
+        });
+    });
+
+    test("EXPECT a hostname resolving to a private address to be refused", (done) => {
+        mockLookup([ { address: "93.184.216.34", family: 4 }, { address: "10.0.0.1", family: 4 } ]);
+
+        RssFeedHelper.PublicOnlyLookup("internal.example.com", {}, (err) => {
+            expect(err?.message).toContain("private or internal address");
+            done();
+        });
+    });
+
+    test("EXPECT DNS errors to be passed through", (done) => {
+        const error = new Error("ENOTFOUND");
+        jest.spyOn(dns, "lookup").mockImplementation(((_host: string, _opts: unknown, cb: (err: Error) => void) => {
+            cb(error);
+        }) as unknown as typeof dns.lookup);
+
+        RssFeedHelper.PublicOnlyLookup("missing.example.com", {}, (err) => {
+            expect(err).toBe(error);
+            done();
         });
     });
 });
@@ -246,6 +371,20 @@ describe("GetItemGuid", () => {
         const item: RssFeedItem = { link: "https://example.com/1" };
 
         expect(RssFeedHelper.GetItemGuid(item)).toBe("https://example.com/1");
+    });
+
+    test("EXPECT title and date to be used when guid and link are missing", () => {
+        const item: RssFeedItem = { title: "Post", isoDate: "2026-01-01T00:00:00.000Z" };
+
+        expect(RssFeedHelper.GetItemGuid(item)).toBe("Post|2026-01-01T00:00:00.000Z");
+    });
+
+    test("EXPECT title alone to be used when there is no date", () => {
+        expect(RssFeedHelper.GetItemGuid({ title: "Post" })).toBe("Post");
+    });
+
+    test("EXPECT undefined when the item has no identifying fields", () => {
+        expect(RssFeedHelper.GetItemGuid({ contentSnippet: "Body" })).toBeUndefined();
     });
 });
 
