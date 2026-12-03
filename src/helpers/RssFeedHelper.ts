@@ -6,7 +6,19 @@ import EmbedColours from "../constants/EmbedColours";
 import RssFeedEntity from "../database/entities/RssFeed";
 
 export type RssFeed = Parser.Output<Record<string, unknown>>;
-export type RssFeedItem = Parser.Item;
+export interface RssMediaElement {
+    $?: {
+        url?: string;
+        medium?: string;
+        type?: string;
+    };
+}
+
+export type RssFeedItem = Parser.Item & {
+    mediaContent?: RssMediaElement[];
+    mediaThumbnail?: RssMediaElement[];
+    "content:encoded"?: string;
+};
 
 const DEFAULT_FETCH_TIMEOUT_MS = 10_000;
 const DEFAULT_ROTATED_LAST_GUID_CAP = 10;
@@ -48,8 +60,14 @@ export default class RssFeedHelper {
         }
 
         try {
-            const parser = new Parser({
+            const parser = new Parser<Record<string, unknown>, Record<string, unknown>>({
                 timeout: DEFAULT_FETCH_TIMEOUT_MS,
+                customFields: {
+                    item: [
+                        [ "media:content", "mediaContent", { keepArray: true } ],
+                        [ "media:thumbnail", "mediaThumbnail", { keepArray: true } ],
+                    ],
+                },
                 // Every hop (including redirects) resolves through the guarded lookup,
                 // so hostnames pointing at internal addresses are refused at connect time.
                 requestOptions: { lookup: RssFeedHelper.PublicOnlyLookup },
@@ -129,7 +147,70 @@ export default class RssFeedHelper {
             }
         }
 
+        const imageUrl = RssFeedHelper.GetItemImageUrl(item);
+
+        if (imageUrl) {
+            embed.setImage(imageUrl);
+        }
+
         return embed;
+    }
+
+    /**
+     * Returns the first valid (http/https, <= 2048 chars) image URL for an item, checking
+     * an image enclosure, then media:content, then media:thumbnail, then the first <img>
+     * in the item's HTML content. Returns undefined when there is none.
+     */
+    public static GetItemImageUrl(item: RssFeedItem): string | undefined {
+        const candidates: (string | undefined)[] = [];
+
+        if (item.enclosure && typeof item.enclosure.type === "string"
+            && item.enclosure.type.toLowerCase().startsWith("image/")) {
+            candidates.push(item.enclosure.url);
+        }
+
+        for (const media of RssFeedHelper.AsArray(item.mediaContent)) {
+            const attributes = media?.$;
+            const medium = attributes?.medium?.toLowerCase();
+            const type = attributes?.type?.toLowerCase();
+
+            const isImage = medium
+                ? medium === "image"
+                : !type || type.startsWith("image/");
+
+            if (isImage) {
+                candidates.push(attributes?.url);
+            }
+        }
+
+        for (const media of RssFeedHelper.AsArray(item.mediaThumbnail)) {
+            candidates.push(media?.$?.url);
+        }
+
+        for (const html of [ item["content:encoded"], item.content ]) {
+            if (typeof html !== "string") {
+                continue;
+            }
+
+            const match = html.match(/<img\b[^>]*?\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+
+            if (match) {
+                // Attribute values in HTML escape "&" as "&amp;"
+                candidates.push((match[1] ?? match[2] ?? match[3]).replace(/&amp;/gi, "&"));
+            }
+        }
+
+        return candidates
+            .map(candidate => typeof candidate === "string" ? candidate.trim() : candidate)
+            .find((candidate): candidate is string => !!candidate && RssFeedHelper.IsValidUrl(candidate));
+    }
+
+    private static AsArray<T>(value: T | T[] | undefined): T[] {
+        if (value === undefined || value === null) {
+            return [];
+        }
+
+        return Array.isArray(value) ? value : [ value ];
     }
 
     /**
