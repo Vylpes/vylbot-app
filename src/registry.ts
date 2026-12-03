@@ -16,6 +16,7 @@ import Kick from "./commands/kick";
 import Linkonly from "./commands/linkonly";
 import Minesweeper from "./commands/minesweeper";
 import Poll from "./commands/poll";
+import Rss from "./commands/rss";
 import Role from "./commands/Role/role";
 import ConfigRole from "./commands/Role/config";
 import Rules from "./commands/rules";
@@ -40,6 +41,8 @@ import MessageUpdate from "./events/MessageEvents/MessageUpdate";
 import MessageCreate from "./events/MessageEvents/MessageCreate";
 
 // Button Event Imports
+import BunnyButtonEvent from "./buttonEvents/bunny";
+import RssButtonEvent from "./buttonEvents/rss";
 import Verify from "./buttonEvents/verify";
 
 export default class Registry {
@@ -58,6 +61,7 @@ export default class Registry {
         CoreClient.RegisterCommand("linkonly", new Linkonly());
         CoreClient.RegisterCommand("minesweeper", new Minesweeper());
         CoreClient.RegisterCommand("poll", new Poll());
+        CoreClient.RegisterCommand("rss", new Rss());
         CoreClient.RegisterCommand("rules", new Rules());
         CoreClient.RegisterCommand("say", new Say());
         CoreClient.RegisterCommand("setup", new Setup());
@@ -93,6 +97,8 @@ export default class Registry {
     }
 
     public static RegisterButtonEvents() {
+        CoreClient.RegisterButtonEvent("bunny", new BunnyButtonEvent());
+        CoreClient.RegisterButtonEvent("rss", new RssButtonEvent());
         CoreClient.RegisterButtonEvent("verify", new Verify());
     }
 }

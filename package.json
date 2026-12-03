@@ -1,6 +1,6 @@
 {
   "name": "vylbot-app",
-  "version": "3.3.1",
+  "version": "3.4.0",
   "description": "A discord bot made for Vylpes' Den",
   "main": "./dist/vylbot",
   "typings": "./dist",
@@ -36,12 +36,14 @@
     "discord.js": "^14.3.0",
     "dotenv": "^16.0.0",
     "emoji-regex": "^10.0.0",
-    "minimatch": "10.0.1",
+    "minimatch": "^10.2.6",
     "mysql": "^2.18.1",
-    "random-bunny": "^2.4.1",
+    "rss-parser": "^3.13.0",
     "typeorm": "^0.3.20"
   },
-  "resolutions": {},
+  "resolutions": {
+    "tmp": "^0.2.6"
+  },
   "devDependencies": {
     "@types/jest": "^29.5.12",
     "@types/node": "^22.0.0",
