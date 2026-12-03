@@ -1,9 +1,9 @@
-import { ChatInputCommandInteraction } from "discord.js";
+import { ChatInputCommandInteraction, SlashCommandOptionsOnlyBuilder, SlashCommandSubcommandsOnlyBuilder } from "discord.js";
 
-export class Command {
-    public CommandBuilder: any;
+export type CommandBuilder = SlashCommandOptionsOnlyBuilder | SlashCommandSubcommandsOnlyBuilder;
 
-    public execute(interaction: ChatInputCommandInteraction) {
+export abstract class Command {
+    public CommandBuilder: CommandBuilder;
 
-    }
+    public abstract execute(interaction: ChatInputCommandInteraction): Promise<void> | void;
 }

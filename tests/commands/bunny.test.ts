@@ -1,6 +1,6 @@
 import { ChatInputCommandInteraction, EmbedBuilder } from "discord.js";
 import Bunny from "../../src/commands/bunny";
-import axios from "axios";
+import axios, { AxiosResponse } from "axios";
 
 jest.mock("axios");
 
@@ -32,10 +32,10 @@ describe("GIVEN a successful fetch", () => {
                     url: "https://example.com/bunny.jpg",
                     urlId: "a9e1bb20",
                 },
-            } as any)
+            } as AxiosResponse)
             .mockResolvedValueOnce({
                 data: "image-stream-data",
-            } as any);
+            } as AxiosResponse);
 
         const bunny = new Bunny();
         await bunny.execute(interaction);
@@ -104,7 +104,7 @@ describe("GIVEN Rabbit API returns no url", () => {
                 url: "",
                 urlId: "xyz",
             },
-        } as any);
+        } as AxiosResponse);
 
         const bunny = new Bunny();
         await bunny.execute(interaction);
@@ -170,7 +170,7 @@ describe("GIVEN image download throws an error", () => {
                     url: "https://example.com/bunny.jpg",
                     urlId: "xyz",
                 },
-            } as any)
+            } as AxiosResponse)
             .mockRejectedValueOnce(new Error("Download failed"));
 
         const bunny = new Bunny();

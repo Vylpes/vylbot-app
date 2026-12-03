@@ -1,4 +1,4 @@
-import { ButtonInteraction, PermissionsBitField } from "discord.js";
+import { ButtonInteraction } from "discord.js";
 import Bunny from "../../src/buttonEvents/bunny";
 
 describe("GIVEN delete action", () => {
