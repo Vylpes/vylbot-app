@@ -36,9 +36,15 @@ describe("FetchFeed", () => {
             result = await RssFeedHelper.FetchFeed(feedUrl);
         });
 
-        test("EXPECT parser to be created with a 10 second timeout and guarded lookup", () => {
+        test("EXPECT parser to be created with a 10 second timeout, media fields and guarded lookup", () => {
             expect(MockParser).toHaveBeenCalledWith({
                 timeout: 10_000,
+                customFields: {
+                    item: [
+                        [ "media:content", "mediaContent", { keepArray: true } ],
+                        [ "media:thumbnail", "mediaThumbnail", { keepArray: true } ],
+                    ],
+                },
                 requestOptions: { lookup: RssFeedHelper.PublicOnlyLookup },
             });
         });
@@ -513,5 +519,151 @@ describe("FetchFeedWithRetry with retries disabled", () => {
 
         await expect(RssFeedHelper.FetchFeedWithRetry("https://example.com/feed.xml", 0))
             .rejects.toThrow("Failed to fetch or parse RSS feed: boom");
+    });
+});
+
+describe("GetItemImageUrl", () => {
+    const enclosureImage = { url: "https://example.com/enclosure.jpg", type: "image/jpeg" };
+    const mediaContent = [ { $: { url: "https://example.com/content.jpg", medium: "image" } } ];
+    const mediaThumbnail = [ { $: { url: "https://example.com/thumb.jpg" } } ];
+    const htmlImage = "<p>Hello</p><img alt=\"x\" src=\"https://example.com/html.jpg\"><img src=\"https://example.com/second.jpg\">";
+
+    test("EXPECT the enclosure URL when the enclosure is an image", () => {
+        expect(RssFeedHelper.GetItemImageUrl({ enclosure: enclosureImage })).toBe("https://example.com/enclosure.jpg");
+    });
+
+    test("EXPECT undefined when the only enclosure is not an image", () => {
+        expect(RssFeedHelper.GetItemImageUrl({
+            enclosure: { url: "https://example.com/ep1.mp3", type: "audio/mpeg" },
+        })).toBeUndefined();
+    });
+
+    test("EXPECT undefined when the enclosure has no type", () => {
+        expect(RssFeedHelper.GetItemImageUrl({
+            enclosure: { url: "https://example.com/file" },
+        })).toBeUndefined();
+    });
+
+    test("EXPECT the media:content URL when there is no image enclosure", () => {
+        expect(RssFeedHelper.GetItemImageUrl({
+            enclosure: { url: "https://example.com/ep1.mp3", type: "audio/mpeg" },
+            mediaContent,
+            mediaThumbnail,
+        })).toBe("https://example.com/content.jpg");
+    });
+
+    test.each([
+        [ { url: "https://example.com/a.jpg", type: "image/png" }, "https://example.com/a.jpg" ],
+        [ { url: "https://example.com/a.jpg" }, "https://example.com/a.jpg" ],
+        [ { url: "https://example.com/a.mp4", medium: "video" }, undefined ],
+        [ { url: "https://example.com/a.mp4", type: "video/mp4" }, undefined ],
+    ])("EXPECT media:content %o to give %s", (attributes, expected) => {
+        expect(RssFeedHelper.GetItemImageUrl({ mediaContent: [ { $: attributes } ] })).toBe(expected);
+    });
+
+    test("EXPECT the first image media:content to be used when there are several", () => {
+        expect(RssFeedHelper.GetItemImageUrl({
+            mediaContent: [
+                { $: { url: "https://example.com/video.mp4", medium: "video" } },
+                { $: { url: "https://example.com/first.jpg", medium: "image" } },
+                { $: { url: "https://example.com/second.jpg", medium: "image" } },
+            ],
+        })).toBe("https://example.com/first.jpg");
+    });
+
+    test("EXPECT the media:thumbnail URL when there is no media:content", () => {
+        expect(RssFeedHelper.GetItemImageUrl({ mediaThumbnail, content: htmlImage }))
+            .toBe("https://example.com/thumb.jpg");
+    });
+
+    test("EXPECT the src of the first <img> when it is the only image", () => {
+        expect(RssFeedHelper.GetItemImageUrl({ content: htmlImage })).toBe("https://example.com/html.jpg");
+    });
+
+    test("EXPECT content:encoded to be searched for an <img>", () => {
+        expect(RssFeedHelper.GetItemImageUrl({
+            "content:encoded": "<img src='https://example.com/encoded.jpg?a=1&amp;b=2' />",
+        })).toBe("https://example.com/encoded.jpg?a=1&b=2");
+    });
+
+    test("EXPECT the highest priority source to be used when several are present", () => {
+        expect(RssFeedHelper.GetItemImageUrl({
+            enclosure: enclosureImage,
+            mediaContent,
+            mediaThumbnail,
+            content: htmlImage,
+        })).toBe("https://example.com/enclosure.jpg");
+    });
+
+    test("EXPECT undefined when the item has no image", () => {
+        expect(RssFeedHelper.GetItemImageUrl({ title: "No image", content: "<p>Text</p>" })).toBeUndefined();
+    });
+
+    test.each([
+        [ "relative", "/images/e.jpg" ],
+        [ "protocol-relative", "//example.com/e.jpg" ],
+        [ "ftp", "ftp://example.com/e.jpg" ],
+        [ "javascript", "javascript:alert(1)" ],
+        [ "data", "data:image/png;base64,AAAA" ],
+        [ "too long", `https://example.com/${"a".repeat(2048)}.jpg` ],
+    ])("EXPECT a %s <img> URL to be skipped", (_, url) => {
+        expect(RssFeedHelper.GetItemImageUrl({ content: `<img src="${url}">` })).toBeUndefined();
+    });
+
+    test("EXPECT an invalid source to be skipped and the next source used", () => {
+        expect(RssFeedHelper.GetItemImageUrl({
+            enclosure: { url: "ftp://example.com/a.jpg", type: "image/jpeg" },
+            mediaContent: [ { $: { url: "/relative.jpg", medium: "image" } } ],
+            mediaThumbnail,
+        })).toBe("https://example.com/thumb.jpg");
+    });
+
+    test("EXPECT a URL longer than 2048 characters to be skipped", () => {
+        expect(RssFeedHelper.GetItemImageUrl({
+            mediaThumbnail: [ { $: { url: `https://example.com/${"a".repeat(2048)}.jpg` } } ],
+        })).toBeUndefined();
+    });
+
+    test("EXPECT media elements without attributes to be ignored", () => {
+        expect(RssFeedHelper.GetItemImageUrl({ mediaContent: [ {} ], mediaThumbnail: [ {} ] })).toBeUndefined();
+    });
+});
+
+describe("BuildItemEmbed images", () => {
+    test("EXPECT the embed image to be set when the item has an image", () => {
+        const embed = RssFeedHelper.BuildItemEmbed("Feed", {
+            title: "Title",
+            enclosure: { url: "https://example.com/a.jpg", type: "image/jpeg" },
+        });
+
+        expect(embed.data.image).toEqual({ url: "https://example.com/a.jpg" });
+    });
+
+    test("EXPECT no embed image and unchanged fields when the item has no image", () => {
+        const embed = RssFeedHelper.BuildItemEmbed("Example Feed", {
+            title: "Item title",
+            link: "https://example.com/1",
+            contentSnippet: "Body",
+            isoDate: "2026-01-02T03:04:05.000Z",
+        });
+
+        expect(embed.data.image).toBeUndefined();
+        expect(embed.data).toEqual(expect.objectContaining({
+            title: "Item title",
+            url: "https://example.com/1",
+            description: "Body",
+            author: expect.objectContaining({ name: "Example Feed" }),
+            timestamp: "2026-01-02T03:04:05.000Z",
+        }));
+    });
+
+    test("EXPECT the item to still be built when the only image URL is invalid", () => {
+        const embed = RssFeedHelper.BuildItemEmbed(undefined, {
+            title: "Title",
+            content: "<img src=\"/images/e.jpg\">",
+        });
+
+        expect(embed.data.title).toBe("Title");
+        expect(embed.data.image).toBeUndefined();
     });
 });

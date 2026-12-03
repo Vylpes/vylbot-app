@@ -29,7 +29,8 @@ Feed IDs are 5-character codes such as `K3F9Q`, and they are not case-sensitive.
 
 - **Polling:** every enabled feed is checked every **15 minutes**.
 - **No backlog on subscribe:** when a feed is added, the bot records the newest item it has. Only items published after that are posted, so subscribing doesn't flood the channel with old posts. If the feed is empty when added, the first check that finds items records the newest one without posting it, and items after that are posted as normal.
-- **Posting order:** new items are posted oldest-first, as one embed per item. Each embed has the item title (linked), the feed title, a snippet of up to 4000 characters and the publish date.
+- **Posting order:** new items are posted oldest-first, as one embed per item. Each embed has the item title (linked), the feed title, a snippet of up to 4000 characters and the publish date. If the item has an image, it is shown as the large embed image (see *Item images* below).
+- **Item images:** the image is taken from the first usable source in this order: an `<enclosure>` with an `image/*` type, `<media:content>` (with `medium="image"`, an `image/*` type, or no type), `<media:thumbnail>`, then the first `<img src="...">` in the item's HTML content. Only absolute `http`/`https` URLs of up to 2048 characters are used; anything else (relative paths, other schemes, longer URLs) is skipped and the next source is tried. Items without a usable image are posted without one.
 - **Item identity:** items are tracked by `<guid>`, or by `<link>` when there is no guid, or by title and publish date when there is neither.
 - **Rotated feeds:** if the last-seen item has dropped out of the feed, which happens with busy feeds that keep only a few items, at most the **10** newest items are posted. This prevents a flood.
 - **Duplicates:** the same URL can't be added twice to the same channel. It can be added to different channels.
@@ -89,7 +90,7 @@ A typical workflow:
 |-----------|------|
 | Slash command | `src/commands/rss.ts` |
 | List pagination buttons (`rss list <page>`) | `src/buttonEvents/rss.ts` |
-| Fetching, parsing, new-item detection, embeds | `src/helpers/RssFeedHelper.ts` |
+| Fetching, parsing, new-item detection, embeds, item images (`GetItemImageUrl`) | `src/helpers/RssFeedHelper.ts` |
 | 15-minute poller | `src/timers/RssTimer.ts`, registered in `src/client/client.ts` |
 | Entity / table `rss_feed` | `src/database/entities/RssFeed.ts` |
 | Migrations | `src/database/migrations/3.4.0/`, SQL in `database/3.4.0/` |
