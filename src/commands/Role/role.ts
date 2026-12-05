@@ -104,6 +104,6 @@ export default class Role extends Command {
             }
         }
 
-        return roles;
+        return roles.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base", numeric: true }));
     }
 }
