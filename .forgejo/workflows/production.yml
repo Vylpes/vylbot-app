@@ -74,4 +74,5 @@ jobs:
           && docker compose up -d \
           && sleep 10 \
           && yarn db:up \
-          && pm2 start --name vylbot_prod dist/vylbot.js
+          && pm2 start --name vylbot_prod dist/vylbot.js \
+          && pm2 save
