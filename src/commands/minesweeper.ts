@@ -11,10 +11,21 @@ export default class Minesweeper extends Command {
     }
 
     public override async execute(interaction: CommandInteraction) {
-        const grid = this.generateGrid(9, 9, 10);
-        const formattedGrid = this.formatGrid(grid);
+        const width = 9;
+        const height = 9;
+        const mineCount = 10;
 
-        await interaction.reply(formattedGrid);
+        const grid = this.generateGrid(width, height, mineCount);
+        const formattedGrid = this.formatGrid(grid);
+        const infoLine = this.formatInfoLine(width, height, mineCount);
+
+        await interaction.reply(`${formattedGrid}\n${infoLine}`);
+    }
+
+    public formatInfoLine(width: number, height: number, mineCount: number): string {
+        const mineLabel = mineCount === 1 ? "mine" : "mines";
+
+        return `💣 ${mineCount} ${mineLabel} · ${width}×${height} board`;
     }
 
     public generateGrid(width: number, height: number, mineCount: number): string[][] {
