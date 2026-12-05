@@ -13,7 +13,7 @@
 3. Branch: `cursor/528-effects-unclaimed-docs` from `origin/release/…`
 4. Edit `docs/effects.md` only; extend CHANGELOG; run lint if needed
 5. Open draft PR → `release/…` with `Ticket: #528` (no closing keyword)
-6. When ready: undraft PR, `step/doing` → `step/review`, stop for human approve
+6. Stop at `step/doing` and report. **Next run:** finish/self-check, undraft PR, `step/doing` → `step/review`, stop for human approve
 
 ---
 

@@ -4,7 +4,7 @@ description: >-
   Implements an approved Forgejo issue through the development cycle (step/todo →
   step/doing → step/review → step/testing → step/uat): branches from release/hotfix
   into cursor/*, codes against acceptance criteria, opens a WIP PR, assigns the
-  issue to the user, and advances step/* labels as work progresses. Use when the user points at a bug/defect/dependencies/story/change
+  issue to the user, and advances one step/* label per run. Use when the user points at a bug/defect/dependencies/story/change
   ticket, asks to develop/implement an issue, or run the development runner manually.
 ---
 
@@ -12,7 +12,11 @@ description: >-
 
 Manual counterpart to the **Forgejo development runner**. Work **one** user-specified implementable issue through `step/*`. **Do not merge PRs.**
 
-Unlike `plan-issue` / `triage-issue`, this skill **implements** — move labels and open the PR as you go. Stop and ask only when blocked or at human-owned steps (`step/review` waiting on approval, `step/uat`).
+Unlike `plan-issue` / `triage-issue`, this skill **implements**: it moves labels and opens the PR as it goes. Stop and ask only when blocked or at human-owned steps (`step/review`, `step/uat`).
+
+## One step per run
+
+Each run does the work for the issue's **current** `step/*` row in the development ladder, makes **at most one** `step/*` transition, then **stops** and reports. Do not carry on into the next row in the same run, even if it looks quick. The user starts another run for the next step.
 
 ## Inputs
 
@@ -48,13 +52,15 @@ If there is no `step/*` but the type is in scope and planning is done (no `needs
 
 Only one `step/*` label at a time (`exclusive`).
 
-| Current | Work | On success | If stuck |
-|---------|------|------------|----------|
-| `step/todo` | Pick up; start implementation | → `step/doing` | Comment, add `blocked`, **stop** |
-| `step/doing` | Implement on `cursor/*`; open/update WIP PR | → `step/review` when ready for human | Comment, add `blocked`, **stop** |
-| `step/review` | Self-check WIP; mark PR **ready** for human. **Never approve your own PR.** | Human advances the issue | Fix on branch; keep WIP if not ready |
-| `step/testing` | Run project checks + issue test plan vs criteria | Pass → `step/uat`; fail → `step/todo` + failure notes comment | — |
+| Current | This run's work | On success (then stop) | If stuck |
+|---------|-----------------|------------------------|----------|
+| `step/todo` (or none) | Pick up: assign, move to `step/doing` straight away, branch, implement, verify, open a **draft** PR | Ends at `step/doing` | Comment, add `blocked`, **stop** |
+| `step/doing` | Finish the implementation on the existing branch, verify, self-check, mark the PR **ready** (undraft). **Never approve your own PR.** | → `step/review` | Comment, add `blocked`, **stop** |
+| `step/review` | Human-owned. Only push fixes for review feedback the human asks for; no label change | — (human moves to `step/testing`) | — |
+| `step/testing` | Run project checks + the issue's test plan vs criteria | Pass → `step/uat`; fail → `step/todo` + failure notes comment | — |
 | `step/uat` | **Stop.** Leave for human | — | Human closes or sends back to `step/todo` |
+
+For `step/todo`, the `step/doing` label goes on at pickup so the ticket shows work is in progress. Finishing the implementation does **not** also move it to `step/review`; that is the next run.
 
 ## Status updates (always)
 
@@ -72,13 +78,15 @@ Keep the ticket's Forgejo status current **as you go**. These updates do not wai
 ```
 Task Progress:
 - [ ] Step 1: Resolve issue reference
-- [ ] Step 2: Fetch issue + confirm developable; assign to user; step/todo → step/doing
+- [ ] Step 2: Fetch issue + confirm developable; note the current step/*; assign to user (step/todo → step/doing)
 - [ ] Step 3: Choose base branch + create/use cursor/* branch
 - [ ] Step 4: Implement (criteria + codebase)
 - [ ] Step 5: Verify (lint/test/build as appropriate)
-- [ ] Step 6: Open or update WIP PR; advance step/*
-- [ ] Step 7: Report back
+- [ ] Step 6: Open or update PR; make this run's one step/* transition
+- [ ] Step 7: Stop and report back
 ```
+
+Only do the steps the current row of the ladder needs. A `step/testing` run, for example, skips Steps 3–4, and a `step/review` or `step/uat` run stops after Step 2.
 
 ### Step 1: Resolve issue reference
 
@@ -147,16 +155,18 @@ For `step/testing`, also walk the issue’s QA test-plan comment (from planning)
 - Title: concise; include `(#{index})`
 - Body: use `.forgejo/PULL_REQUEST_TEMPLATE.md` if it exists; link the issue as a plain reference (e.g. `Ticket: #{index}`); summarize changes + how tested
 - **Never use closing keywords** (`Fixes`, `Closes`, `Resolves` and their variants) for the issue in the PR title, body or commit messages. The issue must stay open after merge so it can go through `step/testing` and `step/uat`. The human closes it after UAT.
-- Open as **draft / WIP** while in `step/doing`
-- When moving to `step/review`: mark the PR **ready** (undraft). Self-review in chat/PR description; **do not** submit an Approve review on your own PR
+- Open as **draft / WIP** in the `step/todo` run; it stays draft while the issue is at `step/doing`
+- In the `step/doing` run, when moving to `step/review`: mark the PR **ready** (undraft). Self-review in chat/PR description; **do not** submit an Approve review on your own PR
 - `create_pull_request` / `edit_pull_request` via **user-forgejo**; do not merge
 
 **Labels** (`step/*` exclusive; apply with `replace_issue_labels` as described in Status updates):
 
-| Transition | Mutate |
-|------------|--------|
-| pickup | assign to authenticated user; replace `step/todo` (or none) with `step/doing`; remove `blocked` if unblocking |
-| ready for human | remove `step/doing`; add `step/review` |
+Each run makes only the one transition for its starting label:
+
+| Run starts at | Transition | Mutate |
+|---------------|------------|--------|
+| `step/todo` / none | pickup | assign to authenticated user; replace `step/todo` (or none) with `step/doing`; remove `blocked` if unblocking |
+| `step/doing` | ready for human | remove `step/doing`; add `step/review` |
 | test pass | remove `step/testing`; add `step/uat` |
 | test fail | remove `step/testing`; add `step/todo`; comment failure notes |
 | unclear work | keep or set `step/todo` / `step/doing` as appropriate; add `blocked`; comment |
