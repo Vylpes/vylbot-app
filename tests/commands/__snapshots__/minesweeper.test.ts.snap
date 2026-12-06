@@ -1,0 +1,6 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`Minesweeper execute EXPECT reply to match snapshot 1`] = `
+"formatted grid
+💣 10 mines · 9×9 board"
+`;

@@ -50,8 +50,22 @@ describe('Minesweeper', () => {
             ]);
         });
 
-        test('EXPECT interaction.reply to be called with formatted grid', () => {
-            expect(interaction.reply).toHaveBeenCalledWith('formatted grid');
+        test('EXPECT interaction.reply to be called with formatted grid and info line', () => {
+            expect(interaction.reply).toHaveBeenCalledWith('formatted grid\n💣 10 mines · 9×9 board');
+        });
+
+        test('EXPECT reply to match snapshot', () => {
+            expect(interaction.reply.mock.calls[0][0]).toMatchSnapshot();
+        });
+    });
+
+    describe('formatInfoLine', () => {
+        test('EXPECT info line to show mine count and board size', () => {
+            expect(minesweeper.formatInfoLine(9, 9, 10)).toBe('💣 10 mines · 9×9 board');
+        });
+
+        test('EXPECT singular mine label when there is one mine', () => {
+            expect(minesweeper.formatInfoLine(5, 4, 1)).toBe('💣 1 mine · 5×4 board');
         });
     });
 
