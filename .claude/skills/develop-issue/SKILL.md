@@ -155,6 +155,7 @@ For `step/testing`, also walk the issue’s QA test-plan comment (from planning)
 - Title: concise; include `(#{index})`
 - Body: use `.forgejo/PULL_REQUEST_TEMPLATE.md` if it exists; link the issue as a plain reference (e.g. `Ticket: #{index}`); summarize changes + how tested
 - **Never use closing keywords** (`Fixes`, `Closes`, `Resolves` and their variants) for the issue in the PR title, body or commit messages. The issue must stay open after merge so it can go through `step/testing` and `step/uat`. The human closes it after UAT.
+- **Do not set a milestone on the PR** (omit `milestone` in `create_pull_request` / `edit_pull_request`). Only the issue is milestoned.
 - Open as **draft / WIP** in the `step/todo` run; it stays draft while the issue is at `step/doing`
 - In the `step/doing` run, when moving to `step/review`: mark the PR **ready** (undraft). Self-review in chat/PR description; **do not** submit an Approve review on your own PR
 - `create_pull_request` / `edit_pull_request` via **user-forgejo**; do not merge
