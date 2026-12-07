@@ -36,13 +36,17 @@
     "discord.js": "^14.3.0",
     "dotenv": "^16.0.0",
     "emoji-regex": "^10.0.0",
-    "minimatch": "^10.2.6",
+    "minimatch": "^11.0.8",
     "mysql": "^2.18.1",
     "rss-parser": "^3.13.0",
     "typeorm": "^0.3.20"
   },
   "resolutions": {
-    "tmp": "^0.2.6"
+    "tmp": "^0.2.6",
+    "glob": "^14.0.6",
+    "**/babel-plugin-istanbul/test-exclude": "^7.0.1",
+    "**/test-exclude/minimatch": "^11.0.8",
+    "**/ignore-walk/minimatch": "^11.0.8"
   },
   "devDependencies": {
     "@types/jest": "^29.5.12",
