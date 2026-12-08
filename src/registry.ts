@@ -11,6 +11,7 @@ import Clear from "./commands/clear";
 import Code from "./commands/code";
 import Config from "./commands/config";
 import Disable from "./commands/disable";
+import Hackban from "./commands/hackban";
 import Ignore from "./commands/ignore";
 import Kick from "./commands/kick";
 import Linkonly from "./commands/linkonly";
@@ -56,6 +57,7 @@ export default class Registry {
         CoreClient.RegisterCommand("code", new Code());
         CoreClient.RegisterCommand("config", new Config());
         CoreClient.RegisterCommand("disable", new Disable());
+        CoreClient.RegisterCommand("hackban", new Hackban());
         CoreClient.RegisterCommand("ignore", new Ignore());
         CoreClient.RegisterCommand("kick", new Kick());
         CoreClient.RegisterCommand("linkonly", new Linkonly());
