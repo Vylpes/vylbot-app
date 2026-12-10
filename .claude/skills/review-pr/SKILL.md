@@ -27,7 +27,7 @@ Forgejo PR reference in any of:
 |------|-----------|
 | Open PR | Review |
 | Already reviewed by this session’s Forgejo user, and **not** re-requested since | Skip — say so; do not re-submit unless the human asks to re-review |
-| Authored by **Smithy-bot** (or other bot/`cursor/*` agent author) | **Never Approve.** Development owns self-checks; human is the approver. Offer a chat-only self-check or `COMMENT` findings if asked — no Approve / no Request changes unless the human explicitly overrides |
+| Authored by **Smithy-bot** (or another bot/agent author — judge by author, not branch name) | **Never Approve.** Development owns self-checks; human is the approver. Offer a chat-only self-check or `COMMENT` findings if asked — no Approve / no Request changes unless the human explicitly overrides |
 | Draft / WIP clearly not ready | Prefer chat findings only, or `COMMENT`; do not Approve |
 | Closed / merged | Stop |
 
