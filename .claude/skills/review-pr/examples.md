@@ -41,7 +41,7 @@ Request changes — blocking gaps vs the linked issue.
 
 ## Example: skip Smithy-bot author
 
-**PR:** `cursor/528-…` opened by Smithy-bot
+**PR:** `feature/528-…` opened by Smithy-bot
 
 Do **not** Approve. Reply in chat with a self-check summary if useful; remind that the human approves agent PRs (`develop-issue` / `step/review`). Only submit a Forgejo review if the user explicitly asks for `COMMENT` (or overrides the no-Approve rule).
 

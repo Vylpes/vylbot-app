@@ -10,7 +10,7 @@
 
 1. Confirm no `needs/*`; criteria are clear → pick up
 2. `step/todo` → `step/doing`
-3. Branch: `cursor/528-effects-unclaimed-docs` from `origin/release/…`
+3. Branch: `feature/528-effects-unclaimed-docs` from `origin/release/…`
 4. Edit `docs/effects.md` only; extend CHANGELOG; run lint if needed
 5. Open draft PR → `release/…` with `Ticket: #528` (no closing keyword)
 6. Stop at `step/doing` and report. **Next run:** finish/self-check, undraft PR, `step/doing` → `step/review`, stop for human approve
