@@ -34,8 +34,6 @@ export default class DefaultValues {
             this.values.push({ Key: "rules.access.label", Value: "Verify" });
 
             // Channels
-            this.values.push({ Key: "channels.logs.message", Value: "message-logs" });
-            this.values.push({ Key: "channels.logs.member", Value: "member-logs" });
             this.values.push({ Key: "channels.logs.mod", Value: "mod-logs" });
 
             // Verification
