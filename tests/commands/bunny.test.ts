@@ -80,6 +80,48 @@ describe("GIVEN a successful fetch", () => {
     });
 });
 
+describe("GIVEN Rabbit API returns a breed longer than the embed title limit", () => {
+    let editReplySpy: jest.Mock;
+
+    beforeEach(async () => {
+        editReplySpy = jest.fn();
+        mockAxios.get.mockReset();
+
+        const interaction = {
+            isChatInputCommand: jest.fn().mockReturnValue(true),
+            deferReply: jest.fn(),
+            editReply: editReplySpy,
+            user: {
+                id: "userId123",
+            },
+        } as unknown as ChatInputCommandInteraction;
+
+        mockAxios.get
+            .mockResolvedValueOnce({
+                data: {
+                    _id: "abc123",
+                    breed: "lop ".repeat(100).trim(),
+                    url: "https://example.com/bunny.jpg",
+                    urlId: "a9e1bb20",
+                },
+            } as AxiosResponse)
+            .mockResolvedValueOnce({
+                data: "image-stream-data",
+            } as AxiosResponse);
+
+        const bunny = new Bunny();
+        await bunny.execute(interaction);
+    });
+
+    test("EXPECT embed title to be truncated to 256 characters", () => {
+        expect(editReplySpy).toHaveBeenCalledTimes(1);
+
+        const embed = editReplySpy.mock.calls[0][0].embeds[0] as EmbedBuilder;
+        expect(embed.data.title).toHaveLength(256);
+        expect(embed.data.title).toBe(`${"Lop ".repeat(100).trim().slice(0, 253)}...`);
+    });
+});
+
 describe("GIVEN Rabbit API returns no url", () => {
     let interaction: ChatInputCommandInteraction;
     let editReplySpy: jest.Mock;

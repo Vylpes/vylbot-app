@@ -11,6 +11,7 @@ interface RabbitApiResponse {
 }
 
 const RABBIT_API_URL = "https://rabbit-api-two.vercel.app/api/random";
+const EMBED_TITLE_MAX_LENGTH = 256;
 
 export default class Bunny extends Command {
     constructor() {
@@ -46,9 +47,14 @@ export default class Bunny extends Command {
                     .join(" ")
                 : "Bunny";
 
+            // Discord rejects embeds with titles over 256 characters
+            const embedTitle = breedTitle.length > EMBED_TITLE_MAX_LENGTH
+                ? `${breedTitle.slice(0, EMBED_TITLE_MAX_LENGTH - 3)}...`
+                : breedTitle;
+
             const embed = new EmbedBuilder()
                 .setColor(EmbedColours.Ok)
-                .setTitle(breedTitle)
+                .setTitle(embedTitle)
                 .setImage("attachment://bunny.png")
                 .setFooter({ text: "via Rabbit API" });
 
